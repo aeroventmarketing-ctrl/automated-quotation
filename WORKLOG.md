@@ -9,8 +9,8 @@ showing the SI's bottom figure as the amount after withholding tax.
   - **SI K18** — new: `=Input!B15`, the **Less Withholding Tax**;
   - **SI K20** — the bottom line is now `=SUM(K14)-K18`, **Total Sales less the withholding tax** (it was
     `=K14`, the Total Sales);
-  - **SI column A** — 8.453125 stored (≈ 7.82 shown); it was 8.4921875 (7.86) since #585. Kept exactly
-    as uploaded.
+  - **SI column A** — the upload had it at 8.453125 stored (≈ 7.82 shown); the owner: *"set it back to
+    7.86"* — 8.4921875 stored, as since #585. The only byte changed in the uploaded file.
   - **Input** — the same cells and formulas; only formatting was re-saved.
 - Nothing in the code changes: the generator fills the Input sheet and computes every print-sheet
   formula from the template itself, so K18 / K20 come out right on their own. Row heights, column

@@ -196,9 +196,9 @@ describe("the view it opens in", () => {
 });
 
 describe("the owner's column adjustments", () => {
-  it("SI column A is 8.453125 stored — as uploaded in the 2026-12-01 template (it was 8.4921875, shown as 7.86)", async () => {
+  it("SI column A is 8.4921875 stored — the 7.86 Excel shows (kept when the 2026-12-01 template came in at 7.82)", async () => {
     const { sheets } = await parts(await fillReceiptsWorkbook(TEMPLATE, sample));
-    expect(sheets.SI).toContain('<col min="1" max="1" width="8.453125" customWidth="1"/>');
+    expect(sheets.SI).toContain('<col min="1" max="1" width="8.4921875" customWidth="1"/>');
   });
 });
 
