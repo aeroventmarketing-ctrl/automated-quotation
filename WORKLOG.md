@@ -1,3 +1,25 @@
+## 2026-12-01 · Receipt Generation: the updated BIR Sales Invoice template (withholding tax on the SI)
+
+The owner, for BIR's updated Sales Invoice requirements, uploaded
+`bir-receipts-template_updated12012026.xlsx` (*"There a change in SI Tab and Input Tab"*), with a sample
+showing the SI's bottom figure as the amount after withholding tax.
+
+- The uploaded file replaces `templates/bir-receipts-template.xlsx` (the root upload is removed). What
+  changed in it:
+  - **SI K18** — new: `=Input!B15`, the **Less Withholding Tax**;
+  - **SI K20** — the bottom line is now `=SUM(K14)-K18`, **Total Sales less the withholding tax** (it was
+    `=K14`, the Total Sales);
+  - **SI column A** — 8.453125 stored (≈ 7.82 shown); it was 8.4921875 (7.86) since #585. Kept exactly
+    as uploaded.
+  - **Input** — the same cells and formulas; only formatting was re-saved.
+- Nothing in the code changes: the generator fills the Input sheet and computes every print-sheet
+  formula from the template itself, so K18 / K20 come out right on their own. Row heights, column
+  widths, page setup and printer settings stay exactly the uploaded file's (the existing test).
+- Tests: the evaluator reproduces Excel's cached K18 / K20 on the template's own sample (₱62.50 /
+  ₱6,937.50); a filled workbook prints K18 ₱1,000 and K20 ₱111,000 on ₱112,000 at EWT 1%.
+
+Verified: the Century Park order (Total ₱65,460.02, VAT ₱7,013.57, EWT 1%) → SI K18 ₱584.46, K20 ₱64,875.56.
+
 ## 2026-11-27 · Admin → Users: allowed locations per user
 
 The owner: *"add a geolocation in each user so I can limit in a specific location the usage of the app.

@@ -106,7 +106,7 @@ describe("the evaluator agrees with Excel", () => {
     const after = await cellValues(out);
     const checks: [string, string][] = [
       ["Input", "K3"], ["Input", "K4"], ["Input", "K10"], ["Input", "B11"], ["Input", "B13"], ["Input", "B15"], ["Input", "B16"], ["Input", "B7"],
-      ["SI", "B1"], ["SI", "B2"], ["SI", "E3"], ["SI", "A7"], ["SI", "C7"], ["SI", "J7"], ["SI", "K7"], ["SI", "K8"], ["SI", "K14"], ["SI", "K15"], ["SI", "K16"], ["SI", "E16"], ["SI", "E19"], ["SI", "K20"],
+      ["SI", "B1"], ["SI", "B2"], ["SI", "E3"], ["SI", "A7"], ["SI", "C7"], ["SI", "J7"], ["SI", "K7"], ["SI", "K8"], ["SI", "K14"], ["SI", "K15"], ["SI", "K16"], ["SI", "E16"], ["SI", "E19"], ["SI", "K18"], ["SI", "K20"],
       ["DR", "B1"], ["DR", "I1"], ["DR", "B2"], ["DR", "B3"], ["DR", "A5"], ["DR", "C6"],
       ["CR", "L4"], ["CR", "B5"], ["CR", "B6"], ["CR", "B7"], ["CR", "I5"], ["CR", "F7"], ["CR", "L8"], ["CR", "G10"], ["CR", "L12"], ["CR", "B13"], ["CR", "G14"],
     ];
@@ -137,6 +137,10 @@ describe("a filled workbook", () => {
     expect(v("SI", "A9")).toBeNull(); // nothing printed on an unused row
     expect(v("SI", "K14")).toBe(112000);
     expect(v("SI", "K15")).toBeCloseTo(12000, 6);
+    // The 2026-12-01 template (BIR's updated Sales Invoice): the withholding tax
+    // on K18, and the bottom line K20 is Total Sales less it — the amount due.
+    expect(v("SI", "K18")).toBeCloseTo(1000, 6); // 1% of 100,000
+    expect(v("SI", "K20")).toBeCloseTo(111000, 6);
     expect(v("DR", "C5")).toBe("Centrifugal blower 2HP");
     expect(v("DR", "C6")).toBe("**** Nothing follows ****");
     expect(v("CR", "B7")).toBeCloseTo(111000, 6); // 112,000 − 1% of 100,000
@@ -192,9 +196,9 @@ describe("the view it opens in", () => {
 });
 
 describe("the owner's column adjustments", () => {
-  it("SI column A is 8.4921875 stored — the 7.86 Excel shows (it was 7.54296875, shown as 6.91)", async () => {
+  it("SI column A is 8.453125 stored — as uploaded in the 2026-12-01 template (it was 8.4921875, shown as 7.86)", async () => {
     const { sheets } = await parts(await fillReceiptsWorkbook(TEMPLATE, sample));
-    expect(sheets.SI).toContain('<col min="1" max="1" width="8.4921875" customWidth="1"/>');
+    expect(sheets.SI).toContain('<col min="1" max="1" width="8.453125" customWidth="1"/>');
   });
 });
 
