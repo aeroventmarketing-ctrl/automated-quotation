@@ -80,7 +80,15 @@ export function StockMatchPanel({
    * item by hand (the list shows each item's SKU) or skips the line. The
    * department's location policy chooses among that SKU's rows.
    */
-  const autoMatchId = (l: MatchLine): string => pickIssueRow(stockRowsForLine(lineSku(l), stockItems), dept)?.id ?? "";
+  const autoMatchId = (l: MatchLine): string => {
+    const rows = stockRowsForLine(lineSku(l), stockItems);
+    // Receiving (not releasing): when the department's location policy finds no
+    // row — the item is stocked only at the Office, and receiving goes by the
+    // Plant Warehouse rule — the item's own row is still the right one. Without
+    // this the line sat on "skip", nothing was confirmed, and the bought stock
+    // stayed "not usable yet" after the Receive.
+    return (pickIssueRow(rows, dept) ?? (selectable ? undefined : rows[0]))?.id ?? "";
+  };
   const nameOf = (id: string) => stockItems.find((s) => s.id === id)?.name ?? "";
   const locOf = (id: string) => stockItems.find((s) => s.id === id)?.location ?? null;
   const verb = selectable ? "released from" : "received into"; // selectable = the release flow

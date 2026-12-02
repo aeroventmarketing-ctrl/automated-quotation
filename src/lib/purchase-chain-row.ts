@@ -489,8 +489,16 @@ export function buildPurchaseChainRow(
     accounting?: boolean;
     /** Does this PO's supplier give us terms? Looked up by company name. */
     givesTerms?: (company: string | undefined) => boolean;
+    /**
+     * May the viewer receive THIS PO into stock (Receive & Add Stock, Goods
+     * arrived — Receive now)? Defaults to holding the Warehouse role; the
+     * Motor Controller head gets it on Motor Controller POs
+     * (lib/purchase-receive-access).
+     */
+    receiveAllowed?: boolean;
   },
 ): PurchaseChainRow {
+  const mayReceive = ctx.receiveAllowed ?? ctx.canAct("warehouse");
   const status = pr.status as PRStatus;
   const checkActor = { admin: ctx.admin, paymentApprover: ctx.paymentApprover, accounting: ctx.accounting };
   const prItems = Array.isArray(pr.items) ? (pr.items as string[]) : [];
@@ -524,7 +532,7 @@ export function buildPurchaseChainRow(
       key: step.key,
       label: step.label,
       roleLabel: `${workflowRoleLabel(role)}${names.length ? ` (${names.join(", ")})` : ""}`,
-      canAct: ctx.canAct(role),
+      canAct: step.key === "receive" ? mayReceive : ctx.canAct(role),
     };
   });
   return {
@@ -580,6 +588,6 @@ export function buildPurchaseChainRow(
     poApproved,
     earlyReceived: readEarlyReceive(pr.chainLog),
     // A combined PO's member is received from its batch card, not here.
-    canReceiveEarly: poMemberIds(pr.po).length === 0 && canReceiveEarly({ ...pr, quotationId: pr.quotationId ?? null }, ctx.canAct("warehouse")),
+    canReceiveEarly: poMemberIds(pr.po).length === 0 && canReceiveEarly({ ...pr, quotationId: pr.quotationId ?? null }, mayReceive),
   };
 }

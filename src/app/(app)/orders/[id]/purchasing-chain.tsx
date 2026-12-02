@@ -598,6 +598,8 @@ export function PurchasingChain({
                   return { label: it, qtyDefault: returned > 0 && qty > 0 ? String(Math.max(0, qty - returned)) : "", sku: effectiveLineSku(it, r.itemSkus?.[i], skuIndex).code };
                 })}
                 stockItems={stockItems}
+                // The requesting department routes the row (Motor / Office → the Office stock).
+                dept={r.dept ?? undefined}
                 submitLabel={earlyId === r.id ? "Goods arrived — receive into stock" : "Receive & add to stock"}
                 onCancel={() => { setReceivingId(null); setEarlyId(null); }}
                 onSubmit={async (matches) => {

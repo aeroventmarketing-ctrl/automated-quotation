@@ -89,6 +89,7 @@ import { revalidateStockCatalogue } from "@/lib/stock-catalogue";
 import { addAwaitingAtCashRelease, confirmAwaitingOnReceive, poRefOf, reverseAwaiting } from "@/lib/awaiting-delivery-data";
 import { AWAITING_SUFFIX, poRefOfAwaiting } from "@/lib/awaiting-delivery";
 import { EARLY_RECEIVE_KEY, canReceiveEarly, readEarlyReceive } from "@/lib/early-receive";
+import { canReceivePo, receiveScope, type ReceiveScope } from "@/lib/purchase-receive-access";
 import { NOT_DUPLICATE_KEY, DUPLICATE_REVIEW_ROLES, readNotDuplicate } from "@/lib/duplicate-requests";
 import { DUPLICATE_FLAGS_TAG } from "@/lib/duplicate-requests-data";
 import { refuse, done, type ActionResult } from "@/lib/action-result";
@@ -4619,18 +4620,38 @@ export async function advanceCombinedPO(anchorPurchaseRequestId: string, stepKey
   revalidatePath("/purchasing");
 }
 
+/**
+ * Who may receive a purchase into stock (lib/purchase-receive-access): the
+ * Warehouseman / admin any PO; the Motor Controller head only POs every one of
+ * whose requests is Motor Controller's.
+ */
+async function receiveScopeFor(user: { id: string; role: string }): Promise<ReceiveScope> {
+  const roles = await getWorkflowRoles();
+  const scope = receiveScope({
+    admin: isAdmin(user as Parameters<typeof isAdmin>[0]),
+    warehouse: userHasWorkflowRole(roles, user.id, "warehouse" as WorkflowRoleKey),
+    motorHead: userHasWorkflowRole(roles, user.id, "prod_head_motor" as WorkflowRoleKey),
+  });
+  if (scope !== "all" && scope.length === 0) throw new Error("Only the Warehouse or an admin can receive purchases.");
+  return scope;
+}
+function assertCanReceive(scope: ReceiveScope, prs: { dept: string | null }[]): void {
+  if (!canReceivePo(scope, prs.map((p) => p.dept))) {
+    throw new Error("You can receive only your own department's purchases — the Warehouseman receives this one.");
+  }
+}
+
 /** Receive a combined PO into stock and mark every member RECEIVED together. */
 export async function receiveCombinedPO(anchorPurchaseRequestId: string, matches: StockMatch[]): Promise<void> {
   const user = await getCurrentUser();
   if (!user) throw new Error("Unauthorized");
-  if (!(isAdmin(user) || userHasWorkflowRole(await getWorkflowRoles(), user.id, "warehouse" as WorkflowRoleKey))) {
-    throw new Error("Only the Warehouse or an admin can receive purchases.");
-  }
+  const scope = await receiveScopeFor(user);
   const anchor = await prisma.purchaseRequest.findUnique({ where: { id: anchorPurchaseRequestId } });
   if (!anchor) throw new Error("Purchase request not found");
   const ids = poMemberIds(anchor.po);
   if (ids.length === 0) throw new Error("This is not a combined purchase order.");
   const members = await prisma.purchaseRequest.findMany({ where: { id: { in: ids } } });
+  assertCanReceive(scope, [anchor, ...members]);
   if (members.some((m) => m.status !== "PLANT_APPROVED")) throw new Error("This purchase isn't ready to receive (awaiting Plant Manager's final approval).");
   // Good items are received now; disapproved items stay open as supplier returns
   // and are tracked until their replacement arrives.
@@ -5783,11 +5804,10 @@ export async function fileSignedCommissionVoucher(quotationId: string, doc: { pa
 export async function receivePurchaseRequestEarly(purchaseRequestId: string, matches: StockMatch[]): Promise<void> {
   const user = await getCurrentUser();
   if (!user) throw new Error("Unauthorized");
-  if (!(isAdmin(user) || userHasWorkflowRole(await getWorkflowRoles(), user.id, "warehouse" as WorkflowRoleKey))) {
-    throw new Error("Only the Warehouse or an admin can receive purchases.");
-  }
+  const scope = await receiveScopeFor(user);
   const pr = await prisma.purchaseRequest.findUnique({ where: { id: purchaseRequestId } });
   if (!pr) throw new Error("Purchase request not found");
+  assertCanReceive(scope, [pr]);
   if (poMemberIds(pr.po).length > 0) throw new Error("Receive this from its combined purchase order.");
   if (!canReceiveEarly(pr, true)) {
     throw new Error(readEarlyReceive(pr.chainLog) ? "Already received." : "This purchase can be received early only between Cash & Check Released and the Plant Manager's final approval.");
@@ -5823,14 +5843,13 @@ export async function receivePurchaseRequestEarly(purchaseRequestId: string, mat
 export async function receiveCombinedPOEarly(anchorPurchaseRequestId: string, matches: StockMatch[]): Promise<void> {
   const user = await getCurrentUser();
   if (!user) throw new Error("Unauthorized");
-  if (!(isAdmin(user) || userHasWorkflowRole(await getWorkflowRoles(), user.id, "warehouse" as WorkflowRoleKey))) {
-    throw new Error("Only the Warehouse or an admin can receive purchases.");
-  }
+  const scope = await receiveScopeFor(user);
   const anchor = await prisma.purchaseRequest.findUnique({ where: { id: anchorPurchaseRequestId } });
   if (!anchor) throw new Error("Purchase request not found");
   const ids = poMemberIds(anchor.po);
   if (ids.length === 0) throw new Error("This is not a combined purchase order.");
   const members = await prisma.purchaseRequest.findMany({ where: { id: { in: ids } } });
+  assertCanReceive(scope, [anchor, ...members]);
   if (!members.every((m) => canReceiveEarly(m, true))) {
     throw new Error(members.some((m) => readEarlyReceive(m.chainLog)) ? "Already received." : "This purchase can be received early only between Cash & Check Released and the Plant Manager's final approval.");
   }
@@ -5872,11 +5891,10 @@ export async function receivePurchaseRequest(
 ): Promise<void> {
   const user = await getCurrentUser();
   if (!user) throw new Error("Unauthorized");
-  if (!(isAdmin(user) || userHasWorkflowRole(await getWorkflowRoles(), user.id, "warehouse" as WorkflowRoleKey))) {
-    throw new Error("Only the Warehouse or an admin can receive purchases.");
-  }
+  const scope = await receiveScopeFor(user);
   const pr = await prisma.purchaseRequest.findUnique({ where: { id: purchaseRequestId } });
   if (!pr) throw new Error("Purchase request not found");
+  assertCanReceive(scope, [pr]);
   if (pr.status !== "PLANT_APPROVED") throw new Error("This purchase isn't ready to receive (awaiting Plant Manager's final approval).");
   // Good items can be received into stock now; any disapproved item stays open
   // as a supplier return and is tracked separately until its replacement lands.
