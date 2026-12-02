@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { canReceivePo, purchasingDeptOnly, receiveScope } from "@/lib/purchase-receive-access";
 import { DUPLICATE_REVIEW_ROLES } from "@/lib/duplicate-requests";
 import { openDuplicates } from "@/lib/duplicate-requests-data";
 import { canReceiveEarly, readEarlyReceive } from "@/lib/early-receive";
@@ -53,7 +54,16 @@ export default async function PurchasingPage({ searchParams }: { searchParams?: 
   const allCompleted = wantsAllCompleted(sp, highlightReq);
   const [viewer, assignments] = await Promise.all([getCurrentUser(), getWorkflowRoles()]);
   const admin = isAdmin(viewer);
-  const canView = admin || (viewer != null && CHAIN_ROLES.some((r) => userHasWorkflowRole(assignments, viewer.id, r)));
+  const chainRole = viewer != null && CHAIN_ROLES.some((r) => userHasWorkflowRole(assignments, viewer.id, r));
+  const motorHead = viewer != null && userHasWorkflowRole(assignments, viewer.id, "prod_head_motor" as WorkflowRoleKey);
+  // The Motor Controller head with no purchasing role of their own sees the tab
+  // narrowed to Motor Controller's requests and POs, to receive them
+  // (lib/purchase-receive-access).
+  const deptOnly = purchasingDeptOnly({ admin, chainRole, motorHead });
+  const receiveAccess = receiveScope({ admin, warehouse: viewer != null && userHasWorkflowRole(assignments, viewer.id, "warehouse" as WorkflowRoleKey), motorHead });
+  /** May the viewer receive a PO whose requests are these? */
+  const mayReceive = (prs: { dept: string | null }[]) => canReceivePo(receiveAccess, prs.map((p) => p.dept));
+  const canView = admin || chainRole || deptOnly != null;
 
   if (!canView) {
     return (
@@ -358,7 +368,14 @@ export default async function PurchasingPage({ searchParams }: { searchParams?: 
     // order material requests. A bought-in supplier requisition is BOTH a
     // department requisition AND order-linked (has a quotationId), so it matches
     // both queries — dedupe by id so it renders once, not twice.
-    const allPrs = [...new Map([...orderPrs, ...deptPrs].map((pr) => [pr.id, pr])).values()].map((pr) => {
+    const everyPr = [...new Map([...orderPrs, ...deptPrs].map((pr) => [pr.id, pr])).values()];
+    // Narrowed to one department: its own requests, and combined POs whose every
+    // member is its own (a PO shared with another department isn't theirs).
+    const sharedBatches = deptOnly
+      ? new Set(everyPr.filter((pr) => poBatchId(pr.po) && pr.dept !== deptOnly).map((pr) => poBatchId(pr.po)!))
+      : new Set<string>();
+    const visiblePrs = deptOnly ? everyPr.filter((pr) => pr.dept === deptOnly && !sharedBatches.has(poBatchId(pr.po) ?? "")) : everyPr;
+    const allPrs = visiblePrs.map((pr) => {
       const specs = pr.quotationId ? specsByQuote.get(pr.quotationId) ?? [] : [];
       if (specs.length === 0) return pr;
       const items = Array.isArray(pr.items) ? (pr.items as string[]) : [];
@@ -451,7 +468,7 @@ export default async function PurchasingPage({ searchParams }: { searchParams?: 
       const actions = purchaseStepsFrom(status, bIsDept, isPoApproved(anchor.chainLog)).map((step) => {
         const role = effectiveStepRole(step, bIsDept);
         const names = namesForRole(role);
-        return { key: step.key, label: step.label, canAct: canAct(role), roleLabel: `${workflowRoleLabel(role)}${names.length ? ` (${names.join(", ")})` : ""}` };
+        return { key: step.key, label: step.label, canAct: step.key === "receive" ? mayReceive(members) : canAct(role), roleLabel: `${workflowRoleLabel(role)}${names.length ? ` (${names.join(", ")})` : ""}` };
       });
       const bRequestor = viewer != null && members.some((m) => m.createdById === viewer.id);
       // A batch is a combined PO by construction. Since 7 October the Purchaser
@@ -476,7 +493,7 @@ export default async function PurchasingPage({ searchParams }: { searchParams?: 
       return {
         // Goods arrived early (lib/early-receive): stamped on every member.
         earlyReceived: readEarlyReceive(anchor.chainLog),
-        canReceiveEarly: members.every((m) => canReceiveEarly(m, canAct("warehouse"))),
+        canReceiveEarly: members.every((m) => canReceiveEarly(m, mayReceive(members))),
         memberIds: members.map((m) => m.id),
         purchaseDueAt: setDues[0] ?? null,
         purchaseDueMixed: dues.length > 1,
@@ -546,7 +563,7 @@ export default async function PurchasingPage({ searchParams }: { searchParams?: 
         const rows = unbatched
           .filter((pr) => pr.quotationId === qid)
           .map((pr) =>
-            buildPurchaseChainRow(pr, { mrfNo: mrfNoOf(qid, pr.mrfId), canManagePO, canCancel: canCancelPr(pr), canDelete: canDeleteStatus(pr.status), namesForRole, canAct, admin, voucherNo: voucherNoByPr.get(pr.id) ?? null, canAttachCheck: canAttachCheckHere, paymentApprover: isPaymentApprover, accounting: isAccounting, givesTerms }),
+            buildPurchaseChainRow(pr, { mrfNo: mrfNoOf(qid, pr.mrfId), canManagePO, canCancel: canCancelPr(pr), canDelete: canDeleteStatus(pr.status), namesForRole, canAct, admin, voucherNo: voucherNoByPr.get(pr.id) ?? null, canAttachCheck: canAttachCheckHere, paymentApprover: isPaymentApprover, accounting: isAccounting, givesTerms, receiveAllowed: mayReceive([pr]) }),
           );
         if (rows.length === 0) return null;
         const project = q.projectName ?? q.inquiry.projectName ?? "";
@@ -586,9 +603,10 @@ export default async function PurchasingPage({ searchParams }: { searchParams?: 
     ]);
     const completedDept = [
       ...new Map([...completedWithReturns, ...completedPage].map((pr) => [pr.id, pr])).values(),
-    ].filter((pr) => !pr.quotationId);
+    ].filter((pr) => !pr.quotationId && (!deptOnly || pr.dept === deptOnly));
     const hasOpenReturn = (pr: (typeof completedDept)[number]) => hasUnresolvedReturn(coercePurchaseReturns(pr.returns));
-    const deptRowCtx = (pr: { id: string; status: string; createdById: string; po?: unknown; chainLog?: unknown; kind?: string | null; mrfId?: string | null }) => ({
+    const deptRowCtx = (pr: { id: string; status: string; createdById: string; po?: unknown; chainLog?: unknown; kind?: string | null; mrfId?: string | null; dept: string | null }) => ({
+      receiveAllowed: mayReceive([pr]),
       mrfNo: null,
       canManagePO,
       canCancel: canCancelPr(pr),
@@ -630,7 +648,8 @@ export default async function PurchasingPage({ searchParams }: { searchParams?: 
     try {
       // All statuses — the workspace tab (Pending/Approved/Rejected/Cancelled)
       // decides which ones show, same as the order + department requests.
-      const prs = await prisma.purchaseRequest.findMany({
+      // Stock top-ups belong to no department — not shown on a department-only tab.
+      const prs = deptOnly ? [] : await prisma.purchaseRequest.findMany({
         where: { kind: "replenishment" },
         orderBy: { createdAt: "asc" },
       });
@@ -676,7 +695,7 @@ export default async function PurchasingPage({ searchParams }: { searchParams?: 
   let autoRaisedAwaiting = 0;
   if (!tableMissing) {
     [toRequest, autoRaisedAwaiting] = await Promise.all([
-      boughtInOrdersToRequest().catch(() => []),
+      deptOnly ? Promise.resolve([] as BoughtInToRequest[]) : boughtInOrdersToRequest().catch(() => []),
       admin ? autoRaisedAwaitingCount().catch(() => 0) : Promise.resolve(0),
     ]);
   }

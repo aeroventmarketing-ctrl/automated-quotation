@@ -1,3 +1,33 @@
+## 2026-12-02 · Purchasing: the Motor Controller head receives Motor Controller POs · Receive picks the item's own row
+
+The owner, on the Inventory "Bought — in stock but not usable yet" list: *"When warehouseman or motor
+controller head receives the delivered item in purchasing tab … automatically remove it in the list
+without pressing the delivered button."* Clarified: the buttons that clear it stay **Receive & Add Stock**
+and **Goods arrived — Receive now**; the Motor Controller head may press them on **Motor Controller POs
+only**, on the **Purchasing tab narrowed to Motor Controller requests and POs**.
+
+- **Fixed — receiving left the line "not usable yet".** The receive panel had no department, so it
+  applied the Plant Warehouse rule and pre-selected nothing for an item stocked only at the **Office**
+  (where Motor / Office purchases are filed). The line sat on "skip", nothing was confirmed, and the
+  item stayed in the Inventory list after the Receive. The panel now gets the request's department, and
+  when the rule finds no row it uses the item's own row (`StockMatchPanel`, receiving only).
+- **Motor Controller head on Purchasing.** The tab shows for them (nav), narrowed to Motor Controller
+  requests and to combined POs whose every member is Motor Controller's — no stock top-ups, no
+  bought-in panel, no amounts or supplier names (their existing visibility), and no buttons but
+  **Receive & Add Stock** and **Goods arrived — Receive now**. A purchaser / warehouse role on the same
+  person keeps the full tab.
+- The rule is `lib/purchase-receive-access` (`receiveScope`, `canReceivePo`, `purchasingDeptOnly` —
+  tested); all four receive actions (single, combined, early, combined early) enforce it, so a
+  non-Motor PO is refused on the server. The chain rows take `receiveAllowed`.
+- Inventory's **Delivered** stays as the fallback when receiving in Purchasing isn't possible.
+
+Verified on the role harness: PO-MC0002 (Motor, Cash & Check Released, 2 pc held on the Office row),
+PO-MC0003 (Motor, Plant Manager approved), PO-FAN0002 (Fans). The Motor Controller head saw Purchasing
+with the two Motor POs only, no amounts, and only the two receive buttons; Goods arrived on PO-MC0002
+picked the Office row and confirmed the hold (released by Marco Dela Cruz); Receive & Add Stock on
+PO-MC0003 completed it (stock 2 → 5); the Inventory list emptied. The Warehouseman still saw and could
+receive the Fans PO. Role-harness table clean.
+
 ## 2026-12-01 · Receipt Generation: the updated BIR Sales Invoice template (withholding tax on the SI)
 
 The owner, for BIR's updated Sales Invoice requirements, uploaded

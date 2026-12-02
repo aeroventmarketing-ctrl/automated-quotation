@@ -67,7 +67,8 @@ const NO_PURCHASING_ROLES = new Set<string>([
   "prod_head_fans",
   "prod_head_duct",
   "prod_head_accessories",
-  "prod_head_motor",
+  // Not the Motor Controller head: they receive Motor Controller POs on the
+  // Purchasing tab, narrowed to their department (lib/purchase-receive-access).
   "technical_head",
   "quality_inspector",
   "quality_inspector_2",
