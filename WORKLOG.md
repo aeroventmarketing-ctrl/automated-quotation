@@ -1,3 +1,31 @@
+## 2026-12-02 · Location gate: never stuck on "Checking your location…"
+
+The owner set an allowed location for May-Ann Asong (14.577134, 121.006822, 300 m) and the app then
+sat on *Verifying location — Checking your location…* with no way forward.
+
+- Cause: on a desktop browser the "Allow location?" prompt can wait unanswered (in Edge it is only the
+  pin icon in the address bar), and while it waits the browser never times out; the gate had no limit
+  of its own and showed no Retry / Sign out while checking. A page's own auto-refresh could also
+  restart the check (the locations arrived as a new array), flashing the gate.
+- Now (`GeofenceGate`):
+  - a **20 s watchdog** ends the wait: *"Your browser didn't give a location. Allow location for this
+    site (the location icon in the address bar), and make sure the device's location is on — on
+    Windows: Settings → Privacy & security → Location. Then press Retry."*;
+  - a browser still **asking** for permission is said so while checking; a denied one is reported at once;
+  - the precise (GPS) reading gets 8 s, then the quicker **network-based** location (what a desktop PC
+    has) is used;
+  - **Retry** and **Sign out** are always on the screen;
+  - the check is keyed by the locations' values, so a page refresh doesn't restart it.
+- A rough reading counts as inside when its accuracy circle reaches the area, capped at one more radius
+  (300 m → at most 600 m), so a desk PC reading 50–150 m off isn't locked out but a city-wide fix never
+  lets anyone in (`judgePosition`, lib/geofence-judge — tested). The "outside" message now also says
+  how accurate the device's reading was.
+
+Verified on the role harness: a browser that never answers → after 20 s the instructions with Retry /
+Sign out (buttons there from the start); a reading 380 m away at ±120 m → the app opens, and stays open
+through 20 s of the Purchasing page's auto-refresh with no flash of the gate; 9 km away → blocked,
+"within about 35 m".
+
 ## 2026-12-02 · Purchasing: the Motor Controller head receives Motor Controller POs · Receive picks the item's own row
 
 The owner, on the Inventory "Bought — in stock but not usable yet" list: *"When warehouseman or motor
