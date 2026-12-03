@@ -62,3 +62,21 @@ describe("a production-department MRF", () => {
     expect(showsConfirmReceiptTask(duct, viewer("Duct Head"), ACCOUNTS)).toBe(true);
   });
 });
+
+describe("the Purchaser's dashboard (2026-12-03)", () => {
+  // The owner: "this tasks is not to be approved by purchaser. Remove any task in
+  // my dashboard that is not for purchaser role."
+  const purchaser = (name: string) => ({ ...viewer(name), purchaserSeatOnly: true });
+  it("never gets an Office MRF's confirmation — not even one they raised", () => {
+    expect(showsConfirmReceiptTask({ office: true, raisedByName: "purcharser" }, purchaser("purcharser"), ACCOUNTS)).toBe(false);
+  });
+  it("nor an orphaned one", () => {
+    expect(showsConfirmReceiptTask({ office: true, raisedByName: "Someone Who Left" }, purchaser("purcharser"), ACCOUNTS)).toBe(false);
+  });
+  it("Admin still gets it", () => {
+    expect(showsConfirmReceiptTask({ office: true, raisedByName: "purcharser" }, viewer("Admin Ana", { admin: true }), ACCOUNTS)).toBe(true);
+  });
+  it("a production MRF is untouched — its head's own task, whatever else they hold", () => {
+    expect(showsConfirmReceiptTask({ office: false, raisedByName: "x" }, purchaser("purcharser"), ACCOUNTS)).toBe(true);
+  });
+});
