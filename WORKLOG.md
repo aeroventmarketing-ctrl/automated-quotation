@@ -1,3 +1,27 @@
+## 2026-12-03 · My Dashboard: no "Confirm materials received" for the Purchaser · purchase tasks no longer cut short
+
+The owner, on the Purchaser's My Dashboard (rows of *"Confirm materials received · MRF #0666 / #0642 /
+#0665 …"*): *"this tasks is not to be approved by purchaser. Remove any task in my dashboard that is not
+for purchaser role."*
+
+- Office has no department head, so the Purchaser is one of its five "requestor" seats, and an Office
+  MRF's receipt confirmation went to whoever raised it — often the Purchaser. A viewer whose only Office
+  seat is the Purchaser role no longer gets it (`purchaserSeatOnly`, lib/mrf-confirm-task — tested);
+  Admin still does, and anyone with an Office seat can still confirm on the order page (the frozen
+  Phase 3 gating is unchanged). A Purchaser who is also Sales / Engineer / Payment Approver keeps theirs.
+- Audit of every task type for a Purchaser: the rest are theirs (prepare PO, their purchase-chain
+  steps, supplier returns and reconciliation, the duplicate-request check, cash-request steps, stock
+  edit reviews).
+- **Bug found on the way:** the "Purchased materials available" task looked up the department head with
+  `deptRole`, which throws on an Office request. At Plant Manager approval of any Office MRF purchase
+  that threw inside the purchase-task loop, whose catch swallowed it — every purchase task after it
+  (Prepare Purchase Order, chain steps…) silently vanished from everyone's dashboard. Now a department
+  with no head is skipped.
+
+Verified on the role harness: an issued Office MRF #0666 raised by the Purchaser (Allan Ramos), a newer
+Office request at Plant Manager approved, and an approved request awaiting its PO — the Purchaser's
+dashboard shows **Prepare Purchase Order** and no confirmation; Admin's shows the confirmation.
+
 ## 2026-12-02 · Location gate: never stuck on "Checking your location…"
 
 The owner set an allowed location for May-Ann Asong (14.577134, 121.006822, 300 m) and the app then

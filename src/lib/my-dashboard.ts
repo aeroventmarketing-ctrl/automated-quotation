@@ -20,7 +20,7 @@ import { jobOrderTasks, issuedJobOrderNotices, JOB_ORDER_STAGES } from "@/lib/jo
 import { readClientDue } from "@/lib/order-client-due";
 import { readRush, rushDaysLeft, rushWaitAlarm, rushWaitText, rushFirst } from "@/lib/rush-order";
 import { quotationJobOrderDepts } from "@/lib/job-order-autogen";
-import { readOrderWorkflow, pendingStep, phaseAnchor, requisitionDeptLabel, deptRole, isMrfRequestorFor, isOfficeDept } from "@/lib/order-workflow";
+import { readOrderWorkflow, pendingStep, phaseAnchor, requisitionDeptLabel, isMrfRequestorFor, isOfficeDept, PRODUCTION_DEPTS } from "@/lib/order-workflow";
 import { showsConfirmReceiptTask, accountNameSet } from "@/lib/mrf-confirm-task";
 import { isPlanActive, isPlanPoActive } from "@/lib/purchaser-plan";
 import { purchaserPlanAccess } from "@/lib/purchaser-plan-access";
@@ -417,7 +417,10 @@ export async function buildMyDashboard(user: User): Promise<MyDashboard> {
           (m.status === "issued" || m.status === "partial") && !m.confirmedAt &&
           showsConfirmReceiptTask(
             { office: isOfficeDept(m.dept), raisedByName: m.raisedByName },
-            { name: user.name, admin: isAdmin(user), mayConfirm: isMrfRequestor(m.dept) },
+            {
+              name: user.name, admin: isAdmin(user), mayConfirm: isMrfRequestor(m.dept),
+              purchaserSeatOnly: !isAdmin(user) && user.role !== "SALES" && user.role !== "ENGINEER" && !has("payment_approver") && has("purchaser"),
+            },
             await accountNames(),
           )
         ) {
@@ -568,7 +571,12 @@ export async function buildMyDashboard(user: User): Promise<MyDashboard> {
       // Purchase-path availability: an escalated MRF whose purchased item is
       // delivered and Plant-Manager-approved — tell the requesting department the
       // materials are available (the Warehouse will release them).
-      if (pr.mrfId && pr.dept && pr.status === "PLANT_APPROVED" && has(deptRole(pr.dept as Parameters<typeof deptRole>[0]) as WorkflowRoleKey)) {
+      // The department's head — none for Office (or a department key that isn't a
+      // production line). `deptRole` assumes a production department and threw on
+      // an Office request, which silently ended this whole loop (the catch below)
+      // and dropped every purchase task after it.
+      const headRole = pr.dept ? PRODUCTION_DEPTS.find((d) => d.key === pr.dept)?.role ?? null : null;
+      if (pr.mrfId && headRole && pr.status === "PLANT_APPROVED" && has(headRole as WorkflowRoleKey)) {
         tasks.push({
           key: `mrf-avail:${pr.id}`, area: "order", areaLabel: AREA_LABEL.order,
           title: pr.quotation?.quoteNumber ?? label, action: "Purchased materials available",

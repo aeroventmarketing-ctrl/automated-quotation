@@ -36,6 +36,16 @@ export interface ConfirmTaskViewer {
   admin: boolean;
   /** The server's rule for this MRF's department — the outer bound, never widened. */
   mayConfirm: boolean;
+  /**
+   * Their only Office seat is the Purchaser role (not Admin, Sales, Engineer or
+   * Payment Approver). The owner, on the Purchaser's dashboard full of *"Confirm
+   * materials received · MRF #0666 …"*: *"this tasks is not to be approved by
+   * purchaser. Remove any task in my dashboard that is not for purchaser role."*
+   * The Purchaser buys the goods; confirming they reached the department isn't
+   * theirs — even on an Office MRF they raised (Admin still has it, and anyone
+   * with an Office seat can still confirm on the order page).
+   */
+  purchaserSeatOnly?: boolean;
 }
 
 export function showsConfirmReceiptTask(
@@ -45,6 +55,7 @@ export function showsConfirmReceiptTask(
 ): boolean {
   if (!viewer.mayConfirm) return false;
   if (!mrf.office || viewer.admin) return true;
+  if (viewer.purchaserSeatOnly) return false;
   const raiser = norm(mrf.raisedByName);
   if (!raiser || !knownAccountNames.has(raiser)) return true; // orphaned → every Office seat
   return raiser === norm(viewer.name);
