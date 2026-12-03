@@ -468,7 +468,10 @@ export function MaterialRequests({
                   deduct as it's handed to the requesting department. */}
               {r.canRelease && releasingId === r.id && (() => {
                 // Only lines with an unreleased balance; default to the remaining qty.
-                const releasable = r.items.filter((it) => it.disposition === "purchase" && Number(it.issuedQty ?? 0) < Number(it.qty || 0));
+                // Each releasable line with its position on the MRF, so the release
+                // counts per line (one MRF can carry the same item twice).
+                const releasableIdx = r.items.flatMap((it, i) => (it.disposition === "purchase" && Number(it.issuedQty ?? 0) < Number(it.qty || 0) ? [i] : []));
+                const releasable = releasableIdx.map((i) => r.items[i]);
                 return (
                   <StockMatchPanel
                     lines={releasable.map((it) => {
@@ -482,7 +485,7 @@ export function MaterialRequests({
                     onCancel={() => setReleasingId(null)}
                     onSubmit={async (matches) => {
                       const released = matches
-                        .map((m) => ({ description: releasable[m.lineIndex]?.description ?? "", qty: m.qty }))
+                        .map((m) => ({ description: releasable[m.lineIndex]?.description ?? "", qty: m.qty, itemIndex: releasableIdx[m.lineIndex] }))
                         .filter((x) => x.description);
                       // A refusal (e.g. bought stock not usable yet) comes back as a
                       // sentence; thrown here, the panel shows it under the button.

@@ -177,6 +177,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
     location: s.location,
     available: Math.round((Number(s.quantity) - (reservedById.get(s.id) ?? 0)) * 1000) / 1000,
     ...(awaitingById.get(s.id) ? { awaiting: awaitingById.get(s.id) } : {}),
+    onHand: Number(s.quantity),
   }));
   // Catalogue of purchasable products (for the MRF autocomplete); may be empty
   // before the product table is migrated.

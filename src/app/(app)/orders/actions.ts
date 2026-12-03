@@ -93,7 +93,8 @@ import { canReceivePo, receiveScope, type ReceiveScope } from "@/lib/purchase-re
 import { NOT_DUPLICATE_KEY, DUPLICATE_REVIEW_ROLES, readNotDuplicate } from "@/lib/duplicate-requests";
 import { DUPLICATE_FLAGS_TAG } from "@/lib/duplicate-requests-data";
 import { refuse, done, type ActionResult } from "@/lib/action-result";
-import { isLocationAllowedForDept, PLANT_LOCATION } from "@/lib/stock-location";
+import { isLocationAllowedForDept, PLANT_LOCATION, pickIssueRow } from "@/lib/stock-location";
+import { releasedBySku, deductedBySku } from "@/lib/mrf-release-audit";
 import { recordDeptStockTransfer, isDuctHardwareStockName } from "@/lib/dept-stock-transfer";
 import { coerceFansJobOrder, joTypeReady, joTypeLabel, type FansJobOrder } from "@/lib/job-order";
 import { coerceDuctJobOrder, isReducingDuctType, type DuctJobOrder, type DuctSegment } from "@/lib/duct-job-order";
@@ -1873,7 +1874,7 @@ export async function releaseMaterialToRequestor(
   quotationId: string,
   requestId: string,
   matches: StockMatch[] = [],
-  released: { description: string; qty: number }[] = [],
+  released: { description: string; qty: number; itemIndex?: number }[] = [],
 ): Promise<ActionResult> {
   const user = await getCurrentUser();
   if (!user) throw new Error("Unauthorized");
@@ -1889,18 +1890,31 @@ export async function releaseMaterialToRequestor(
   // Record the released quantity PER purchase line (accumulating across releases).
   // Only the lines actually released this round are updated — a partial release
   // leaves the rest as "To purchase" so the card shows what/how much was released.
+  //
+  // By LINE, not by description: one MRF can carry the same item twice (two
+  // orders for the same client — the owner's MRF #0661), and adding the
+  // description's total to every such line read "Released 2" on a line of 1.
+  // `itemIndex` names the line; the description must still match it. Callers
+  // that send no index keep the old by-description behaviour.
+  const key = (d: string) => d.trim().toLowerCase();
+  const byIndex = new Map<number, number>();
   const relByDesc = new Map<string, number>();
   for (const r of released ?? []) {
-    const k = r.description.trim().toLowerCase();
-    if (k && Number(r.qty) > 0) relByDesc.set(k, (relByDesc.get(k) ?? 0) + Number(r.qty));
+    const q = Number(r.qty);
+    if (!(q > 0)) continue;
+    const i = r.itemIndex;
+    const line = typeof i === "number" ? mrf.items[i] : undefined;
+    if (line && line.disposition === "purchase" && key(line.description) === key(r.description)) byIndex.set(i!, (byIndex.get(i!) ?? 0) + q);
+    else if (key(r.description)) relByDesc.set(key(r.description), (relByDesc.get(key(r.description)) ?? 0) + q);
   }
   // Fallback: if no per-line data was passed (older callers), release every line.
-  const items = mrf.items.map((it) => {
+  const anyPassed = byIndex.size > 0 || relByDesc.size > 0;
+  const items = mrf.items.map((it, i) => {
     if (it.disposition !== "purchase") return it;
-    if (relByDesc.size === 0) return { ...it, issuedQty: it.issuedQty ?? it.qty };
-    const add = relByDesc.get(it.description.trim().toLowerCase());
+    if (!anyPassed) return { ...it, issuedQty: it.issuedQty ?? it.qty };
+    const add = byIndex.get(i) ?? relByDesc.get(key(it.description));
     if (add == null) return it; // not released this round
-    return { ...it, issuedQty: String(Number(it.issuedQty ?? 0) + add) };
+    return { ...it, issuedQty: String(Math.round((Number(it.issuedQty ?? 0) + add) * 1000) / 1000) };
   });
   // Fully released only when every purchase line's released qty covers what was
   // requested; otherwise the MRF stays "partial".
@@ -1916,7 +1930,7 @@ export async function releaseMaterialToRequestor(
   // can't go out yet — the issue guard refuses it. Say so in words the user can
   // act on, RETURNED (production redacts a thrown message — lib/action-result),
   // instead of the redaction paragraph the owner was shown.
-  const blocked = await releaseBlockedByAwaiting(clean);
+  const blocked = await releaseBlockedByStock(clean);
   if (blocked) return refuse(blocked);
   const materialRequests = wf.materialRequests.slice();
   materialRequests[idx] = { ...mrf, items, status, releasedAt: new Date().toISOString(), releasedByName: user.name };
@@ -1924,10 +1938,11 @@ export async function releaseMaterialToRequestor(
     for (const m of clean) {
       const item = await tx.stockItem.findUnique({ where: { id: m.stockItemId } });
       if (!item) continue; // stock item gone (e.g. merged) — skip its deduction
-      // Deduct only what's on hand: a stock shortfall (often from a duplicate/merged
-      // item) must not block the release. The MRF record still reflects the released
-      // quantity — reconcile the stock separately in Inventory if it went short.
-      const deduct = Math.min(Number(m.qty), Math.max(0, Number(item.quantity)));
+      // The full quantity: `releaseBlockedByStock` has refused the release when
+      // it isn't in stock. (It used to deduct only what was on hand, silently —
+      // the owner's MRF #0661 was released before its motors arrived, deducted
+      // nothing, and the motors then sat in stock as if never handed over.)
+      const deduct = Number(m.qty);
       if (deduct > 0) {
         await applyStockChange(
           tx,
@@ -1953,39 +1968,134 @@ export async function releaseMaterialToRequestor(
 }
 
 /**
- * The first released line that would take bought stock not usable yet — held
- * until the Warehouseman's Receive & Add Stock — as a sentence, or null. The
- * same arithmetic as the issue guard in `applyStockChange`, per stock item
- * (two lines on one item add up), checked before anything is written.
+ * The first released line that isn't in stock to release, as a sentence, or
+ * null — checked per stock item (two lines on one item add up) before anything
+ * is written. Usable stock is on hand less what is held awaiting the
+ * Warehouseman's Receive (lib/awaiting-delivery), the issue guard's own sum.
+ *
+ * The owner: a release of something not in stock yet is **refused** — *"receive
+ * the PO first, then release"* — rather than recorded with nothing deducted.
  */
-async function releaseBlockedByAwaiting(matches: StockMatch[]): Promise<string | null> {
+async function releaseBlockedByStock(matches: StockMatch[]): Promise<string | null> {
   if (matches.length === 0) return null;
   const want = new Map<string, number>();
   for (const m of matches) want.set(m.stockItemId, (want.get(m.stockItemId) ?? 0) + Number(m.qty));
-  const holds = await prisma.stockReservation.findMany({
-    where: { stockItemId: { in: [...want.keys()] }, active: true, forRef: { endsWith: AWAITING_SUFFIX } },
-    select: { stockItemId: true, qty: true, forRef: true },
-  });
-  if (holds.length === 0) return null;
-  const items = await prisma.stockItem.findMany({ where: { id: { in: [...want.keys()] } }, select: { id: true, name: true, unit: true, quantity: true } });
+  const [holds, items] = await Promise.all([
+    prisma.stockReservation.findMany({
+      where: { stockItemId: { in: [...want.keys()] }, active: true, forRef: { endsWith: AWAITING_SUFFIX } },
+      select: { stockItemId: true, qty: true, forRef: true },
+    }),
+    prisma.stockItem.findMany({ where: { id: { in: [...want.keys()] } }, select: { id: true, name: true, unit: true, quantity: true } }),
+  ]);
+  const n = (x: number) => String(Math.round(x * 1000) / 1000);
   for (const it of items) {
     const mine = holds.filter((h) => h.stockItemId === it.id);
     const held = mine.reduce((a, h) => a + Number(h.qty), 0);
-    if (held <= 0) continue;
     const onHand = Number(it.quantity);
     const usable = Math.max(0, Math.round((onHand - held) * 1000) / 1000);
-    const asked = Math.min(want.get(it.id) ?? 0, Math.max(0, onHand)); // the release deducts at most what is on hand
-    if (asked > usable) {
+    const asked = want.get(it.id) ?? 0;
+    if (asked <= usable) continue;
+    if (held > 0) {
       const pos = [...new Set(mine.map((h) => poRefOfAwaiting(h.forRef ?? "")))].join(", ");
-      const n = (x: number) => String(Math.round(x * 1000) / 1000);
       return (
         `${it.name}: ${n(held)} ${it.unit} in stock is not usable yet — bought on ${pos}, still awaiting the Warehouseman's ` +
         `Receive & Add Stock. ${usable > 0 ? `Only ${n(usable)} ${it.unit} can be released now. ` : ""}` +
         `Release it once the goods are received (or untick this line).`
       );
     }
+    return (
+      `${it.name}: only ${n(usable)} ${it.unit} in stock, ${n(asked)} to release — receive the PO first, then release ` +
+      `(or untick this line${usable > 0 ? `, or release ${n(usable)}` : ""}).`
+    );
   }
   return null;
+}
+
+/**
+ * Admin, from Inventory → Release audit (lib/mrf-release-audit): post the stock
+ * deduction a release to the requestor never made, for one MRF item (by SKU),
+ * and put a line that was counted twice back to its own quantity.
+ *
+ * The deduction is written exactly as the release writes it ("MRF #… released to
+ * …"), so the history, the audit and an admin unrelease all read it as the
+ * release. Never more than is usable now (on hand less what is held awaiting a
+ * Receive); a shortfall is reported, not forced.
+ */
+export async function postMissingMrfRelease(
+  quotationId: string,
+  mrfId: string,
+  sku: string,
+): Promise<ActionResult & { deducted?: number; left?: number }> {
+  const user = await getCurrentUser();
+  if (!user) throw new Error("Unauthorized");
+  if (!isAdmin(user)) throw new Error("Only an admin can correct a release.");
+  const code = sku.trim().toUpperCase();
+  const { cls, wf } = await loadWorkflow(quotationId);
+  const idx = wf.materialRequests.findIndex((m) => m.id === mrfId);
+  if (idx < 0) return refuse("That MRF isn't on the order any more.");
+  const mrf = wf.materialRequests[idx];
+  const index = await buildCatalogueSkuIndex();
+  const skuOf = (d: string) => skuFor(d, index);
+  const [rows, movements] = await Promise.all([
+    prisma.stockItem.findMany({ where: { sku: { equals: code, mode: "insensitive" } }, select: { id: true, sku: true, name: true, unit: true, location: true, quantity: true, active: true } }),
+    prisma.stockMovement.findMany({ where: { reason: { startsWith: `MRF #${mrf.formNo}` } }, select: { id: true, stockItemId: true, kind: true, delta: true, reason: true } }),
+  ]);
+  const released = releasedBySku(mrf.items, skuOf).get(code);
+  if (!released) return refuse("Nothing of that item was released on this MRF.");
+  const skuById = new Map(rows.map((r) => [r.id, (r.sku ?? "").trim().toUpperCase()]));
+  // Movements on rows of other SKUs don't map — `deductedBySku` skips them.
+  const deducted = deductedBySku(mrf.formNo, movements.map((m) => ({ ...m, kind: String(m.kind), delta: Number(m.delta) })), (id) => skuById.get(id) ?? "").get(code) ?? 0;
+  const missing = Math.max(0, Math.round((released.released - deducted) * 1000) / 1000);
+
+  let posted = 0;
+  if (missing > 0) {
+    const live = rows.filter((r) => r.active);
+    const holds = await prisma.stockReservation.groupBy({
+      by: ["stockItemId"],
+      where: { stockItemId: { in: live.map((r) => r.id) }, active: true, forRef: { endsWith: AWAITING_SUFFIX } },
+      _sum: { qty: true },
+    });
+    const held = new Map(holds.map((h) => [h.stockItemId, Number(h._sum.qty ?? 0)]));
+    const usable = (r: (typeof live)[number]) => Math.max(0, Math.round((Number(r.quantity) - (held.get(r.id) ?? 0)) * 1000) / 1000);
+    const withStock = live.filter((r) => usable(r) > 0);
+    const row = pickIssueRow(withStock, mrf.dept) ?? withStock[0];
+    if (!row) return refuse(`Nothing of ${live[0]?.name ?? code} is usable in stock to deduct — ${missing} still to post.`);
+    posted = Math.min(missing, usable(row));
+    await prisma.$transaction((tx) =>
+      applyStockChange(tx, { stockItemId: row.id, kind: "ISSUE", qty: posted, reason: `MRF #${mrf.formNo} released to ${requisitionDeptLabel(mrf.dept)}` }, user.name),
+    );
+  }
+  // A line credited more than its own quantity (the same item twice on the MRF).
+  let fixedLines = 0;
+  const items = mrf.items.map((it) => {
+    if (it.disposition !== "purchase" || (skuOf(it.description) ?? "").trim().toUpperCase() !== code) return it;
+    if (Number(it.issuedQty ?? 0) <= Number(it.qty || 0)) return it;
+    fixedLines++;
+    return { ...it, issuedQty: it.qty };
+  });
+  if (fixedLines) {
+    const materialRequests = wf.materialRequests.slice();
+    materialRequests[idx] = { ...mrf, items };
+    await saveWorkflow(quotationId, cls, { ...wf, materialRequests });
+  }
+  const name = rows[0]?.name ?? code;
+  await logActivity(user, {
+    action: "mrf.release_corrected",
+    category: "inventory",
+    summary:
+      `Release audit — MRF #${mrf.formNo} ${name}: ` +
+      [posted > 0 ? `${posted} deducted from stock (the release had deducted ${deducted} of ${released.released})` : "", fixedLines ? `${fixedLines} line${fixedLines === 1 ? "" : "s"} counted twice corrected` : ""]
+        .filter(Boolean)
+        .join(" · ") +
+      ` — ${await orderRefLabel(quotationId)}`,
+    entity: "order",
+    entityId: quotationId,
+    href: `/orders/${quotationId}`,
+  });
+  revalidatePath("/inventory");
+  revalidatePath("/inventory/release-audit");
+  revalidatePath(`/orders/${quotationId}`);
+  return { ok: true, deducted: posted, left: Math.round((missing - posted) * 1000) / 1000 };
 }
 
 /**

@@ -221,6 +221,12 @@ export default async function InventoryPage() {
                 Approval history
               </Link>
             )}
+            {/* MRF releases that never came out of stock (lib/mrf-release-audit). */}
+            {admin && (
+              <Link href="/inventory/release-audit" className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium hover:bg-accent">
+                Release audit
+              </Link>
+            )}
             {showHeaderTools && (<>
             <Link href="/inventory/labels" className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium hover:bg-accent">
               Labels
