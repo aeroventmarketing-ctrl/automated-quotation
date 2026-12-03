@@ -1,3 +1,34 @@
+## 2026-12-03 · Release to requestor: refuse what isn't in stock · count per line · Release audit
+
+The owner: the INDUCTION MOTOR 0.5 HP (TECO) on MRF #0661 was *"received and confirmed and released …
+but it is still showing in inventory"* (2 on hand). Its history showed only **+2 Bought (Nov 29)** and
+**Delivered (Dec 2)** — no release deduction at all.
+
+- **Cause:** MRF #0661 was released to Office before the motors were in stock. The release deducted
+  "only what is on hand" — zero — silently, and recorded the line as released; the motors then arrived
+  and stayed in stock as if never handed over. And because the MRF carries the same items twice (two
+  orders for one client), the release credited each line with the item's total ("Released 2" on a
+  line of 1, "Released 4" on 2).
+- Clarified with the owner:
+  - **Block with a message** — a released line whose item isn't in stock (on hand less what is held
+    awaiting a Receive) is refused: *"…: only 0 pc in stock, 1 to release — receive the PO first, then
+    release (or untick this line)."* The panel warns on the line before the press. The full quantity is
+    deducted otherwise — the silent clamp is gone (`releaseBlockedByStock`).
+  - **Count per line** — the panel sends each line's position on the MRF (`itemIndex`); the release
+    credits that line only (same description required). Callers without it keep the old behaviour.
+  - **Audit list + one-click fix** — Inventory → **Release audit** (admin): every MRF item released for
+    more than left stock, or counted twice (`lib/mrf-release-audit`, tested). **Fix** / **Fix all**
+    (`postMissingMrfRelease`) posts the missing deduction exactly as the release writes it ("MRF #…
+    released to …", so history and unrelease read it as the release), never more than is usable now
+    (a shortfall is reported), and puts a line counted twice back to its own quantity; logged.
+- Not changed: the order's own "Release from stock" (Phase 1/5) still deducts only what is on hand.
+
+Verified on the role harness: MRF #0661 rebuilt (motor ×2 lines released, nothing deducted; bearings ×2
+deducted 4 but counted 4+4) → the audit listed both; **Fix all** → motor 2 → 0 ("2 deducted … the release
+had deducted 0 of 2"), lines 2/4/2/4 → 1/2/1/2, bearing stock untouched, list empty. MRF #0930 (motor,
+now 0 in stock) → panel warning and refusal, MRF unchanged. MRF #0931 (bearing on two lines of 1) →
+released 1 and 1, stock 10 → 8.
+
 ## 2026-12-03 · My Dashboard: no "Confirm materials received" for the Purchaser · purchase tasks no longer cut short
 
 The owner, on the Purchaser's My Dashboard (rows of *"Confirm materials received · MRF #0666 / #0642 /

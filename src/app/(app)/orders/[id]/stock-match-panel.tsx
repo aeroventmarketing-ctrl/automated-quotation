@@ -27,6 +27,8 @@ export interface StockOpt {
   available?: number;
   /** Of on hand, bought stock not usable until the Warehouseman's Receive (lib/awaiting-delivery). */
   awaiting?: number;
+  /** On hand (the order page carries it) — what a release can take, less `awaiting`. */
+  onHand?: number;
 }
 
 /** Match request/purchase lines to stock items + quantities before issuing/receiving. */
@@ -166,11 +168,21 @@ export function StockMatchPanel({
                       // Releasing: bought stock that is in but not usable yet
                       // can't go out (lib/awaiting-delivery) — say so before the press.
                       const s = selectable ? stockItems.find((x) => x.id === rows[i].stockItemId) : undefined;
-                      if (!s?.awaiting || s.available == null || Number(rows[i].qty) <= s.available) return null;
+                      if (!s) return null;
+                      // What the release can take: on hand less the bought-not-usable part.
+                      const usable = s.onHand != null ? Math.max(0, s.onHand - (s.awaiting ?? 0)) : s.available;
+                      if (usable == null || Number(rows[i].qty) <= usable) return null;
+                      if (s.awaiting) {
+                        return (
+                          <span className="block text-amber-700">
+                            ⚠ {s.awaiting} {s.unit} of this is bought but not usable yet — awaiting the Warehouseman&apos;s Receive &amp; Add Stock
+                            {usable > 0 ? ` (only ${usable} ${s.unit} usable now)` : ""}. Release it once the goods are received.
+                          </span>
+                        );
+                      }
                       return (
                         <span className="block text-amber-700">
-                          ⚠ {s.awaiting} {s.unit} of this is bought but not usable yet — awaiting the Warehouseman&apos;s Receive &amp; Add Stock
-                          {s.available > 0 ? ` (only ${s.available} ${s.unit} free now)` : ""}. Release it once the goods are received.
+                          ⚠ Only {usable} {s.unit} in stock — receive the PO first, then release{usable > 0 ? ` (or release ${usable})` : ""}.
                         </span>
                       );
                     })()}
