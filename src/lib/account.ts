@@ -322,3 +322,28 @@ export async function mergeAccountsRegistry(
     }
   });
 }
+
+/**
+ * The ownership history of every client account that was ever TRANSFERRED (two
+ * or more holders) — what commission attribution needs (lib/commission-payee).
+ * Picked out of the registry by Postgres, so the blob never leaves it.
+ */
+export async function transferredAccountHistories(): Promise<Map<string, AccountAssignment[]>> {
+  const rows = await prisma.$queryRaw<{ customerId: string; history: unknown }[]>`
+    select a.key as "customerId", a.value -> 'history' as "history"
+    from "QuotationTemplate" t, jsonb_each(t."config" -> 'accounts') a
+    where t."layoutKey" = ${ACCOUNT_REGISTRY_KEY}
+      and jsonb_typeof(t."config" -> 'accounts') = 'object'
+      and jsonb_typeof(a.value -> 'history') = 'array'
+      and jsonb_array_length(a.value -> 'history') >= 2
+  `.catch(() => [] as { customerId: string; history: unknown }[]);
+  const out = new Map<string, AccountAssignment[]>();
+  for (const r of rows) {
+    if (!Array.isArray(r.history)) continue;
+    const h = (r.history as Record<string, unknown>[])
+      .filter((x) => x && typeof x.userId === "string" && typeof x.startedAt === "string")
+      .map((x) => ({ userId: String(x.userId), name: String(x.name ?? ""), startedAt: String(x.startedAt), endedAt: x.endedAt ? String(x.endedAt) : null }));
+    if (h.length >= 2) out.set(r.customerId, h);
+  }
+  return out;
+}
