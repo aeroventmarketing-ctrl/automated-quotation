@@ -1,3 +1,30 @@
+## 2026-12-04 · Client profile: Engineers transfer accounts · the new salesperson earns the commission
+
+The owner, on a client profile's **Sales in-charge**: *"give authority to Engineer to transfer account to
+other salesperson. Once transferred to new sales, new sales can have the commission once sales is
+closed, full payment is made by client."* Clarified: **any Engineer, any client**; commission to the new
+salesperson on orders **fully paid after the transfer** (even ones the previous salesperson confirmed;
+fully paid before stays with them); **open quotations and inquiries move** to the new salesperson.
+
+- **Who may transfer:** the current sales in-charge, an admin, and now any Engineer — also on a client
+  with no in-charge yet (`canTransferAccount`, lib/account-transfer — tested; page and server).
+- **Commission:** an order of a transferred client that becomes fully paid on or after the transfer
+  day pays whoever held the account that day (or holds it now, while unpaid); earlier ones stay with
+  the preparer; a client never transferred is untouched (`commissionPayee`, lib/commission-payee —
+  tested). The commissions view reads only transferred accounts' histories, straight from Postgres
+  (`transferredAccountHistories`), and a salesperson's own view now includes their transferred clients'
+  orders and drops the ones transferred away.
+- **Handover:** on transfer, the outgoing holder's open inquiries (New / Drafting / Quoted / Sent, with
+  no confirmed order) and unconfirmed quotations of that client go to the new salesperson (created by /
+  prepared by). Confirmed orders keep their preparer. Logged in the activity log with the counts.
+- Note: a handed-over quotation now shows the new salesperson as "prepared by", including on a re-print.
+
+Verified on the role harness: HARNESS CLIENT CORP (held by Sam Sales) with a confirmed order fully paid
+today, an open inquiry and an open quotation — the Engineer (Elena Cruz) saw Transfer and moved the
+account to Desiree Enigo; the order's commission now shows on Desiree's Commissions and not Sam's; the
+open quotation and inquiry went to Desiree, the order and its inquiry stayed with Sam; *"Account HARNESS
+CLIENT CORP transferred from Sam Sales to Desiree Enigo — 1 open quotation and 1 open inquiry handed over"*.
+
 ## 2026-12-03 · Release to requestor: refuse what isn't in stock · count per line · Release audit
 
 The owner: the INDUCTION MOTOR 0.5 HP (TECO) on MRF #0661 was *"received and confirmed and released …

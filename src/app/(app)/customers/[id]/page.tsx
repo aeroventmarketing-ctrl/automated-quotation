@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { canTransferAccount } from "@/lib/account-transfer";
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { getCurrentUser, isAdmin } from "@/lib/auth";
@@ -112,8 +113,8 @@ export default async function CustomerProfilePage({ params }: { params: Promise<
     accountData?.history?.length ? accountData.history : derivedInitial ? [derivedInitial] : [];
   const owner = (accountData ? currentOwner(accountData) : null) ?? derivedInitial;
   const ownerName = owner?.name ?? null;
-  // The current sales in-charge, or an admin, may transfer the account.
-  const canTransfer = isAdmin(viewer) || (!!owner && owner.userId === viewer?.id);
+  // The current sales in-charge, an admin or any Engineer (lib/account-transfer).
+  const canTransfer = canTransferAccount({ admin: isAdmin(viewer), engineer: viewer?.role === "ENGINEER", isCurrentHolder: !!owner && owner.userId === viewer?.id });
   // Quotation transfer and inquiry removal are admin-only.
   const admin = isAdmin(viewer);
   const salespeople = users.filter((u) => u.id !== owner?.userId);

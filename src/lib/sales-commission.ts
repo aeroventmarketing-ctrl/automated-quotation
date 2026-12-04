@@ -64,7 +64,8 @@ import { getWorkflowRoles, usersWithWorkflowRole } from "@/lib/workflow-roles";
 import { slimClassificationByOrder, withSlimClassification } from "@/lib/slim-classification";
 import { coerceProofDocs, type CommissionProofDoc } from "@/lib/commission-proof";
 import { readOrderWorkflow } from "@/lib/order-workflow";
-import { bir2303OnFile } from "@/lib/account";
+import { bir2303OnFile, transferredAccountHistories } from "@/lib/account";
+import { commissionPayee } from "@/lib/commission-payee";
 import { commissionHolds, commissionReadyYMD, orderNeeds2303 } from "@/lib/commission-holds";
 
 /** Rule 6 — the rate. */
@@ -731,6 +732,13 @@ async function buildCommissionsUncached(salespersonId?: string): Promise<Commiss
   // deals loaded — which is the point of the role, not a leak. Everyone else
   // still gets the narrow query.
   const scopeToRep = opts.salespersonId && !heads.has(opts.salespersonId) ? opts.salespersonId : undefined;
+  // Transferred client accounts (lib/commission-payee): an order fully paid after
+  // the transfer pays the new holder, so a rep's narrow read must also take the
+  // orders of clients transferred to them.
+  const transfers = await transferredAccountHistories();
+  const transferredToRep = scopeToRep
+    ? [...transfers].filter(([, h]) => h.slice(1).some((a) => a.userId === scopeToRep)).map(([cid]) => cid)
+    : [];
   const [quotations, slim, counterSales, paidRows, on2303] = await Promise.all([
     prisma.quotation.findMany({
       // Rule 1 needs the salesperson's WHOLE month, so this can be narrowed to
@@ -743,7 +751,11 @@ async function buildCommissionsUncached(salespersonId?: string): Promise<Commiss
       // anyone has earned — and the real gate still runs on everything returned.
       where: {
         classification: { path: ["sale", "po"], not: Prisma.DbNull },
-        ...(scopeToRep ? { preparedById: scopeToRep } : {}),
+        ...(scopeToRep
+          ? transferredToRep.length
+            ? { OR: [{ preparedById: scopeToRep }, { inquiry: { customerId: { in: transferredToRep } } }] }
+            : { preparedById: scopeToRep }
+          : {}),
       },
       //
       // `classification` is fetched separately, by `slimClassificationByOrder`,
@@ -816,6 +828,11 @@ async function buildCommissionsUncached(salespersonId?: string): Promise<Commiss
     // Rule 8 — only the VAT presentations the owner named need the 2303.
     const customerId = q.inquiry?.customer?.id ?? null;
     const needs = orderNeeds2303(q.vatMode);
+    const fullyPaidYMD = fullyPaidOn(sale, gross);
+    // The preparer — or, on a client transferred since, whoever held the account
+    // when it was fully paid (lib/commission-payee).
+    const payee = commissionPayee({ id: q.preparedById, name: q.preparedBy?.name ?? "—" }, customerId ? transfers.get(customerId) : undefined, fullyPaidYMD);
+    if (scopeToRep && payee.id !== scopeToRep) continue;
     deals.push({
       kind: "order",
       payeeKind: "base",
@@ -825,8 +842,8 @@ async function buildCommissionsUncached(salespersonId?: string): Promise<Commiss
       refLabel: q.quoteNumber,
       href: `/orders/${q.id}`,
       company: q.inquiry?.customer?.company ?? "—",
-      salespersonId: q.preparedById,
-      salespersonName: q.preparedBy?.name ?? "—",
+      salespersonId: payee.id,
+      salespersonName: payee.name,
       salesMonth: recognisedYMD.slice(0, 7),
       recognisedYMD,
       basis: sale.arrangement === "terms" ? "po" : "payment",
@@ -836,7 +853,7 @@ async function buildCommissionsUncached(salespersonId?: string): Promise<Commiss
       vatDeducted: net < gross - PESO_EPS,
       collected: round2(collectedTotal(sale)),
       fullyPaid: false, // filled below (needs fullyPaidOn)
-      fullyPaidYMD: fullyPaidOn(sale, gross),
+      fullyPaidYMD,
       amount: 0,
       payoutYMD: null,
       approved: false,

@@ -24,7 +24,9 @@ import {
   type ConversationEntry,
 } from "@/lib/account";
 import { getInquiryDocs, setInquiryDocs } from "@/lib/inquiry-docs-store";
-import { saleFromClassification, type SaleDoc } from "@/lib/sale";
+import { saleFromClassification, isSaleConfirmed, type SaleDoc } from "@/lib/sale";
+import { canTransferAccount, OPEN_INQUIRY_STATUSES } from "@/lib/account-transfer";
+import { logActivity } from "@/lib/activity-log";
 import { getWorkflowRoles } from "@/lib/workflow-roles";
 import { bir2303Access } from "@/lib/bir2303-access";
 import { formatTin, isBir2303Path, parseIssuedOn } from "@/lib/bir2303";
@@ -67,15 +69,13 @@ export async function transferAccount(customerId: string, toUserId: string) {
   }
 
   const owner = currentOwner(data);
-  // Only the current sales in-charge or an admin may transfer. When there is no
-  // current owner yet (no inquiries), only an admin can assign one.
-  if (owner) {
-    if (owner.userId !== user.id && !isAdmin(user))
-      throw new Error("Only the current sales in-charge or an admin can transfer this account.");
-    if (owner.userId === toUserId) throw new Error("That salesperson already holds this account.");
-  } else if (!isAdmin(user)) {
-    throw new Error("Only an admin can assign a sales in-charge for this account.");
+  // The current sales in-charge, an admin, or any Engineer (lib/account-transfer).
+  // With no holder yet (no inquiries), an admin or an Engineer assigns one.
+  const allowed = canTransferAccount({ admin: isAdmin(user), engineer: user.role === "ENGINEER", isCurrentHolder: !!owner && owner.userId === user.id });
+  if (!allowed) {
+    throw new Error(owner ? "Only the current sales in-charge, an Engineer or an admin can transfer this account." : "Only an Engineer or an admin can assign a sales in-charge for this account.");
   }
+  if (owner && owner.userId === toUserId) throw new Error("That salesperson already holds this account.");
 
   const to = await prisma.user.findUnique({ where: { id: toUserId }, select: { id: true, name: true } });
   if (!to) throw new Error("Salesperson not found.");
@@ -86,7 +86,56 @@ export async function transferAccount(customerId: string, toUserId: string) {
 
   accounts[customerId] = data;
   await saveAccountsRegistry(accounts);
+
+  // Hand over the outgoing holder's open work on this client — the owner: open
+  // (unconfirmed) quotations and inquiries go to the new salesperson. Confirmed
+  // orders stay as they are; their commission follows lib/commission-payee (an
+  // order fully paid from today on pays the new holder).
+  let movedInquiries = 0;
+  let movedQuotes = 0;
+  if (owner) {
+    const confirmed = (c: unknown) => {
+      const sale = saleFromClassification(c);
+      return !!sale && isSaleConfirmed(sale);
+    };
+    // An inquiry is open while it's being worked AND none of its quotations has
+    // become a confirmed order (a revision can leave a won inquiry at "Quoted").
+    const inquiries = await prisma.inquiry.findMany({
+      where: { customerId, createdById: owner.userId, status: { in: [...OPEN_INQUIRY_STATUSES] } },
+      select: { id: true, quotations: { select: { classification: true } } },
+    });
+    const openIds = inquiries.filter((i) => !i.quotations.some((q) => confirmed(q.classification))).map((i) => i.id);
+    if (openIds.length) {
+      const r = await prisma.inquiry.updateMany({ where: { id: { in: openIds } }, data: { createdById: to.id } });
+      movedInquiries = r.count;
+    }
+    const quotes = await prisma.quotation.findMany({
+      where: { preparedById: owner.userId, inquiry: { customerId, status: { notIn: ["WON", "LOST"] } } },
+      select: { id: true, inquiryId: true, classification: true },
+    });
+    // Not a confirmed order, nor a sibling of one (an older revision of a won inquiry).
+    const wonInquiries = new Set(quotes.filter((q) => confirmed(q.classification)).map((q) => q.inquiryId));
+    const unconfirmed = quotes.filter((q) => !confirmed(q.classification) && !wonInquiries.has(q.inquiryId));
+    if (unconfirmed.length) {
+      const r = await prisma.quotation.updateMany({ where: { id: { in: unconfirmed.map((q) => q.id) } }, data: { preparedById: to.id } });
+      movedQuotes = r.count;
+    }
+  }
+  const company = (await prisma.customer.findUnique({ where: { id: customerId }, select: { company: true } }))?.company ?? "client";
+  await logActivity(user, {
+    action: "customer.transfer",
+    category: "quotation",
+    summary:
+      `Account ${company} transferred${owner ? ` from ${owner.name}` : ""} to ${to.name}` +
+      (movedInquiries || movedQuotes ? ` — ${movedQuotes} open quotation${movedQuotes === 1 ? "" : "s"} and ${movedInquiries} open inquir${movedInquiries === 1 ? "y" : "ies"} handed over` : ""),
+    entity: "customer",
+    entityId: customerId,
+    href: `/customers/${customerId}`,
+  });
   revalidatePath(`/customers/${customerId}`);
+  revalidatePath("/quotations");
+  revalidatePath("/inquiries");
+  revalidatePath("/commissions");
 }
 
 /**
