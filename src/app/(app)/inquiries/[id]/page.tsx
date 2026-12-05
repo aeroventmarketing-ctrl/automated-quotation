@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { isCurrentAccountOwner } from "@/lib/account";
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { getMotorPrices } from "@/lib/motor-prices";
@@ -52,7 +53,10 @@ export default async function InquiryDetailPage({ params }: { params: Promise<{ 
   if (!inquiry) notFound();
 
   const viewer = await getCurrentUser();
-  const canEditDocs = viewer != null && (isAdmin(viewer) || inquiry.createdById === viewer.id);
+  // The creator, an admin, or the client's current sales in-charge (an account
+  // transferred to them) — the same rule as `saveInquiryDocs`.
+  const canEditDocs =
+    viewer != null && (isAdmin(viewer) || inquiry.createdById === viewer.id || (await isCurrentAccountOwner(inquiry.customerId, viewer.id)));
   const inquiryDocs = coerceInquiryDocs((inquiry as { docs?: unknown }).docs);
 
   // Opening the inquiry clears its "assigned to you" notification for this viewer.

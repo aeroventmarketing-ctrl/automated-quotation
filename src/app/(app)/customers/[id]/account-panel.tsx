@@ -9,7 +9,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { formatDate } from "@/lib/utils";
 import { isNextControlFlowError } from "@/lib/utils";
 import { ArrowRightLeft } from "lucide-react";
-import { transferAccount } from "../actions";
+import { transferAccount, handOverOpenWork } from "../actions";
 
 export interface AccountHistoryEntry {
   name: string;
@@ -23,12 +23,15 @@ export function AccountPanel({
   history,
   salespeople,
   canTransfer,
+  handover = null,
 }: {
   customerId: string;
   currentOwnerName: string | null;
   history: AccountHistoryEntry[];
   salespeople: { id: string; name: string }[];
   canTransfer: boolean;
+  /** The previous holder still has open quotations / inquiries here — offer to hand them over. */
+  handover?: { fromName: string; toName: string } | null;
 }) {
   const router = useRouter();
   const [toUserId, setToUserId] = useState("");
@@ -46,6 +49,23 @@ export function AccountPanel({
     } catch (e) {
       if (isNextControlFlowError(e)) throw e;
       setError(e instanceof Error ? e.message : "Transfer failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const [handMsg, setHandMsg] = useState<string | null>(null);
+  async function onHandOver() {
+    if (!window.confirm("Hand the previous salesperson's open quotations and inquiries for this client to the current sales in-charge?")) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await handOverOpenWork(customerId);
+      setHandMsg(`${r.quotes} quotation${r.quotes === 1 ? "" : "s"} and ${r.inquiries} inquir${r.inquiries === 1 ? "y" : "ies"} handed over.`);
+      router.refresh();
+    } catch (e) {
+      if (isNextControlFlowError(e)) throw e;
+      setError(e instanceof Error ? e.message : "Hand-over failed");
     } finally {
       setBusy(false);
     }
@@ -81,6 +101,18 @@ export function AccountPanel({
             </Button>
           </div>
           {error && <p className="text-sm text-destructive">{error}</p>}
+        </div>
+      )}
+
+      {handover && (
+        <div className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs dark:bg-amber-950/30">
+          <p className="text-amber-900 dark:text-amber-200">
+            {handover.fromName} still has open quotations or inquiries for this client. Hand them over to {handover.toName}?
+          </p>
+          <Button size="sm" variant="outline" className="mt-1 h-7 text-xs" disabled={busy} onClick={onHandOver}>
+            {busy ? "…" : "Hand over open work"}
+          </Button>
+          {handMsg && <p className="mt-1 text-emerald-700">{handMsg}</p>}
         </div>
       )}
 

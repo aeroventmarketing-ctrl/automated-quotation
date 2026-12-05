@@ -7,6 +7,7 @@
  * unless explicitly granted. Paths are "sales/<quotationId>/..." or
  * "inquiries/<inquiryId>/...".
  */
+import { isCurrentAccountOwner } from "@/lib/account";
 import type { User } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { isAdmin } from "@/lib/auth";
@@ -50,14 +51,20 @@ export async function canViewSaleDocPath(user: User | null | undefined, path: st
   const [scope, ownerId] = path.split("/");
   let quoteClassification: unknown = null;
   let isOwner = false;
+  let customerId: string | null = null;
   if (scope === "sales" && ownerId) {
-    const quote = await prisma.quotation.findUnique({ where: { id: ownerId }, select: { preparedById: true, classification: true } });
+    const quote = await prisma.quotation.findUnique({ where: { id: ownerId }, select: { preparedById: true, classification: true, inquiry: { select: { customerId: true } } } });
     isOwner = quote?.preparedById === user.id;
     quoteClassification = quote?.classification ?? null;
+    customerId = quote?.inquiry?.customerId ?? null;
   } else if (scope === "inquiries" && ownerId) {
-    const inq = await prisma.inquiry.findUnique({ where: { id: ownerId }, select: { createdById: true } });
+    const inq = await prisma.inquiry.findUnique({ where: { id: ownerId }, select: { createdById: true, customerId: true } });
     isOwner = inq?.createdById === user.id;
+    customerId = inq?.customerId ?? null;
   }
+  // The client's current sales in-charge sees its documents too (an account
+  // transferred to them keeps the previous salesperson as preparer/creator).
+  if (!isOwner && customerId) isOwner = await isCurrentAccountOwner(customerId, user.id);
   if (isOwner) return true;
   // Production-proof and proof-of-delivery images are non-financial and must be
   // openable by ANYONE who can reach the order — Sales, the shop-floor roles who

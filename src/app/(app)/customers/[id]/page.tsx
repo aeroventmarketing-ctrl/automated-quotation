@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
-import { canTransferAccount } from "@/lib/account-transfer";
+import { canTransferAccount, withFirstHolder } from "@/lib/account-transfer";
+import { openWorkOf } from "@/lib/account-handover";
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { getCurrentUser, isAdmin } from "@/lib/auth";
@@ -109,9 +110,20 @@ export default async function CustomerProfilePage({ params }: { params: Promise<
         endedAt: null,
       }
     : null;
-  const historyEntries: AccountAssignment[] =
-    accountData?.history?.length ? accountData.history : derivedInitial ? [derivedInitial] : [];
-  const owner = (accountData ? currentOwner(accountData) : null) ?? derivedInitial;
+  // With the first holder put back when a transfer started the history without
+  // them (lib/account-transfer `withFirstHolder`).
+  const historyEntries: AccountAssignment[] = withFirstHolder(
+    accountData?.history ?? [],
+    earliestInquiry ? { userId: earliestInquiry.createdById, name: earliestInquiry.createdBy.name, createdAt: earliestInquiry.createdAt.toISOString() } : null,
+  );
+  const owner = currentOwner({ history: historyEntries }) ?? derivedInitial;
+  // The previous holder's open work still on this client — the transfer's handover
+  // missed it (an account transferred before it existed, or without its first
+  // holder recorded). Offered as "Hand over open work".
+  const prevHolder = owner ? historyEntries[historyEntries.findIndex((h) => h === owner) - 1] : undefined;
+  const prevOpenWork = prevHolder
+    ? await openWorkOf(customer.id, prevHolder.userId).then((w) => w.inquiryIds.length + w.quotationIds.length)
+    : 0;
   const ownerName = owner?.name ?? null;
   // The current sales in-charge, an admin or any Engineer (lib/account-transfer).
   const canTransfer = canTransferAccount({ admin: isAdmin(viewer), engineer: viewer?.role === "ENGINEER", isCurrentHolder: !!owner && owner.userId === viewer?.id });
@@ -246,6 +258,7 @@ export default async function CustomerProfilePage({ params }: { params: Promise<
                 history={historyEntries.map((h) => ({ name: h.name, startedAt: h.startedAt, endedAt: h.endedAt }))}
                 salespeople={salespeople}
                 canTransfer={canTransfer}
+                handover={canTransfer && prevHolder && prevOpenWork > 0 ? { fromName: prevHolder.name, toName: owner?.name ?? "" } : null}
               />
             </CardContent>
           </Card>

@@ -1,3 +1,33 @@
+## 2026-12-05 · Transferred accounts: the new holder can attach documents · the first holder is recorded · Hand over open work
+
+The owner, on PGA GREEN GLOBAL SOLUTIONS COMPANY: *"Cannot upload document in transferred client account.
+Previously this is from Desiree and Transferred to Flor Gil."* The profile's history read only "Flor Gil ·
+Dec 4 · Present", and every quotation and inquiry still said Desiree Enigo.
+
+- **Cause 1 — documents:** attaching an inquiry's documents (Inquiry Form, RFQ/BOQ) was the inquiry
+  creator's or an admin's only; the inquiries were still Desiree's, so Flor Gil was refused.
+- **Cause 2 — the transfer:** the client's account record already existed (its BIR 2303, saved by
+  Desiree) with an **empty** holder history. The transfer took that as "no holder", so it started the
+  history at Flor Gil — Desiree never recorded, nothing handed over, and the commission rule (#650) saw
+  no transfer.
+- Fixes:
+  - The client's **current sales in-charge** may attach an inquiry's documents and open the client's
+    sale documents, as the creator / preparer can (`saveInquiryDocs`, inquiry page, `canViewSaleDocPath`).
+  - The **first holder** (who raised the first inquiry) is put back in front of a history that started
+    later with someone else (`withFirstHolder`, lib/account-transfer — tested): in the transfer itself,
+    on the profile's history (PGA now reads Desiree → Flor Gil), and in the commission rule — so an order
+    of PGA fully paid since Dec 4 pays Flor Gil.
+  - **Hand over open work** on the profile (current in-charge, Engineer, admin) when the previous
+    holder still has open quotations / inquiries for the client — for PGA and any account transferred
+    the broken way, or before the hand-over existed (`handOverOpenWork`); it also saves the first holder
+    into the history. The open-work rule is shared with the transfer (`openWorkOf`, lib/account-handover).
+
+Verified on the role harness: the broken state rebuilt (history only "Desiree · Dec 4", the inquiries and an
+open quotation Sam's) → Desiree gets the inquiry's upload controls; history shows Sam Sales (Aug 25 – Dec 4)
+→ Desiree; the order fully paid today is on Desiree's Commissions; **Hand over open work** moved Sam's open
+quotation and inquiry (the order and its inquiry stayed) and saved Sam into the history; the offer is gone
+afterwards. A fresh transfer of an account with an empty history now records Sam and hands over.
+
 ## 2026-12-04 · Client profile: Engineers transfer accounts · the new salesperson earns the commission
 
 The owner, on a client profile's **Sales in-charge**: *"give authority to Engineer to transfer account to

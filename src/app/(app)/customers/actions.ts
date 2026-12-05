@@ -24,8 +24,9 @@ import {
   type ConversationEntry,
 } from "@/lib/account";
 import { getInquiryDocs, setInquiryDocs } from "@/lib/inquiry-docs-store";
-import { saleFromClassification, isSaleConfirmed, type SaleDoc } from "@/lib/sale";
-import { canTransferAccount, OPEN_INQUIRY_STATUSES } from "@/lib/account-transfer";
+import { saleFromClassification, type SaleDoc } from "@/lib/sale";
+import { canTransferAccount, withFirstHolder } from "@/lib/account-transfer";
+import { openWorkOf } from "@/lib/account-handover";
 import { logActivity } from "@/lib/activity-log";
 import { getWorkflowRoles } from "@/lib/workflow-roles";
 import { bir2303Access } from "@/lib/bir2303-access";
@@ -46,27 +47,12 @@ export async function transferAccount(customerId: string, toUserId: string) {
   if (!toUserId) throw new Error("Choose a salesperson to transfer to.");
 
   const accounts = await getAccountsRegistry();
-  let data: AccountData | null = accounts[customerId] ?? null;
-
-  if (!data) {
-    const first = await prisma.inquiry.findFirst({
-      where: { customerId },
-      orderBy: { createdAt: "asc" },
-      include: { createdBy: true },
-    });
-    data = first
-      ? {
-          history: [
-            {
-              userId: first.createdById,
-              name: first.createdBy.name,
-              startedAt: first.createdAt.toISOString(),
-              endedAt: null,
-            },
-          ],
-        }
-      : { history: [] };
-  }
+  const data: AccountData = accounts[customerId] ?? { history: [] };
+  // The first holder (who raised the first inquiry) belongs in the history even
+  // when the record already existed without one — saving a BIR 2303 creates it
+  // empty, and a transfer then started the history at the new holder, dropping
+  // the old one (lib/account-transfer `withFirstHolder`).
+  data.history = withFirstHolder(data.history, await firstInquiryHolder(customerId));
 
   const owner = currentOwner(data);
   // The current sales in-charge, an admin, or any Engineer (lib/account-transfer).
@@ -91,36 +77,9 @@ export async function transferAccount(customerId: string, toUserId: string) {
   // (unconfirmed) quotations and inquiries go to the new salesperson. Confirmed
   // orders stay as they are; their commission follows lib/commission-payee (an
   // order fully paid from today on pays the new holder).
-  let movedInquiries = 0;
-  let movedQuotes = 0;
-  if (owner) {
-    const confirmed = (c: unknown) => {
-      const sale = saleFromClassification(c);
-      return !!sale && isSaleConfirmed(sale);
-    };
-    // An inquiry is open while it's being worked AND none of its quotations has
-    // become a confirmed order (a revision can leave a won inquiry at "Quoted").
-    const inquiries = await prisma.inquiry.findMany({
-      where: { customerId, createdById: owner.userId, status: { in: [...OPEN_INQUIRY_STATUSES] } },
-      select: { id: true, quotations: { select: { classification: true } } },
-    });
-    const openIds = inquiries.filter((i) => !i.quotations.some((q) => confirmed(q.classification))).map((i) => i.id);
-    if (openIds.length) {
-      const r = await prisma.inquiry.updateMany({ where: { id: { in: openIds } }, data: { createdById: to.id } });
-      movedInquiries = r.count;
-    }
-    const quotes = await prisma.quotation.findMany({
-      where: { preparedById: owner.userId, inquiry: { customerId, status: { notIn: ["WON", "LOST"] } } },
-      select: { id: true, inquiryId: true, classification: true },
-    });
-    // Not a confirmed order, nor a sibling of one (an older revision of a won inquiry).
-    const wonInquiries = new Set(quotes.filter((q) => confirmed(q.classification)).map((q) => q.inquiryId));
-    const unconfirmed = quotes.filter((q) => !confirmed(q.classification) && !wonInquiries.has(q.inquiryId));
-    if (unconfirmed.length) {
-      const r = await prisma.quotation.updateMany({ where: { id: { in: unconfirmed.map((q) => q.id) } }, data: { preparedById: to.id } });
-      movedQuotes = r.count;
-    }
-  }
+  const moved = owner ? await moveOpenWork(customerId, owner.userId, to.id) : { inquiries: 0, quotes: 0 };
+  const movedInquiries = moved.inquiries;
+  const movedQuotes = moved.quotes;
   const company = (await prisma.customer.findUnique({ where: { id: customerId }, select: { company: true } }))?.company ?? "client";
   await logActivity(user, {
     action: "customer.transfer",
@@ -136,6 +95,62 @@ export async function transferAccount(customerId: string, toUserId: string) {
   revalidatePath("/quotations");
   revalidatePath("/inquiries");
   revalidatePath("/commissions");
+}
+
+/** Who raised the client's first inquiry, and when — its first account holder. */
+async function firstInquiryHolder(customerId: string): Promise<{ userId: string; name: string; createdAt: string } | null> {
+  const first = await prisma.inquiry.findFirst({ where: { customerId }, orderBy: { createdAt: "asc" }, select: { createdById: true, createdAt: true, createdBy: { select: { name: true } } } });
+  return first ? { userId: first.createdById, name: first.createdBy.name, createdAt: first.createdAt.toISOString() } : null;
+}
+
+/**
+ * Move one salesperson's open work on a client to another: inquiries still being
+ * worked (no confirmed order on them) and quotations not confirmed (nor a sibling
+ * of a confirmed one).
+ */
+async function moveOpenWork(customerId: string, fromUserId: string, toUserId: string): Promise<{ inquiries: number; quotes: number }> {
+  const { inquiryIds, quotationIds } = await openWorkOf(customerId, fromUserId);
+  const inq = inquiryIds.length ? await prisma.inquiry.updateMany({ where: { id: { in: inquiryIds } }, data: { createdById: toUserId } }) : { count: 0 };
+  const qt = quotationIds.length ? await prisma.quotation.updateMany({ where: { id: { in: quotationIds } }, data: { preparedById: toUserId } }) : { count: 0 };
+  return { inquiries: inq.count, quotes: qt.count };
+}
+
+/**
+ * Hand the previous holder's open work to the current one — for an account
+ * transferred before the handover existed, or whose transfer missed it (the
+ * first holder wasn't recorded). Same people as a transfer may do it.
+ */
+export async function handOverOpenWork(customerId: string): Promise<{ inquiries: number; quotes: number }> {
+  const user = await getCurrentUser();
+  if (!user) throw new Error("Unauthorized");
+  const accounts = await getAccountsRegistry();
+  const history = withFirstHolder(accounts[customerId]?.history ?? [], await firstInquiryHolder(customerId));
+  const current = [...history].reverse().find((h) => !h.endedAt);
+  const prev = current ? history[history.indexOf(current) - 1] : undefined;
+  if (!current || !prev) throw new Error("This account hasn't been transferred.");
+  if (!canTransferAccount({ admin: isAdmin(user), engineer: user.role === "ENGINEER", isCurrentHolder: current.userId === user.id })) {
+    throw new Error("Only the current sales in-charge, an Engineer or an admin can hand over this account's work.");
+  }
+  const moved = await moveOpenWork(customerId, prev.userId, current.userId);
+  // Record the first holder too, so the history (and the commission rule) has it.
+  if (accounts[customerId] && (accounts[customerId].history.length !== history.length)) {
+    accounts[customerId] = { ...accounts[customerId], history };
+    await saveAccountsRegistry(accounts);
+  }
+  const company = (await prisma.customer.findUnique({ where: { id: customerId }, select: { company: true } }))?.company ?? "client";
+  await logActivity(user, {
+    action: "customer.handover",
+    category: "quotation",
+    summary: `${company}: ${prev.name}'s open work handed over to ${current.name} — ${moved.quotes} quotation${moved.quotes === 1 ? "" : "s"}, ${moved.inquiries} inquir${moved.inquiries === 1 ? "y" : "ies"}`,
+    entity: "customer",
+    entityId: customerId,
+    href: `/customers/${customerId}`,
+  });
+  revalidatePath(`/customers/${customerId}`);
+  revalidatePath("/quotations");
+  revalidatePath("/inquiries");
+  revalidatePath("/commissions");
+  return moved;
 }
 
 /**

@@ -10,6 +10,7 @@ import { getCurrentUser, isAdmin } from "@/lib/auth";
 import { makeUnlockToken, RFQ_UNLOCK_COOKIE, RFQ_UNLOCK_TTL_MS } from "@/lib/rfq-unlock";
 import { findContactOwner } from "@/lib/client-ownership";
 import { setInquiryDocs } from "@/lib/inquiry-docs-store";
+import { isCurrentAccountOwner } from "@/lib/account";
 import { sendThankYou } from "@/lib/thank-you";
 import type { InquirySource } from "@prisma/client";
 
@@ -19,9 +20,13 @@ const inquiryDocSchema = z.object({ path: z.string(), name: z.string(), uploaded
 export async function saveInquiryDocs(inquiryId: string, docs: Record<string, z.infer<typeof inquiryDocSchema>[]>): Promise<void> {
   const user = await getCurrentUser();
   if (!user) throw new Error("Unauthorized");
-  const inq = await prisma.inquiry.findUnique({ where: { id: inquiryId }, select: { createdById: true } });
+  const inq = await prisma.inquiry.findUnique({ where: { id: inquiryId }, select: { createdById: true, customerId: true } });
   if (!inq) throw new Error("Inquiry not found");
-  if (inq.createdById !== user.id && !isAdmin(user)) throw new Error("Only the inquiry's owner or an admin can attach documents.");
+  // The inquiry's creator, the client's current sales in-charge (an account
+  // transferred to them — the owner's PGA Green, Desiree → Flor Gil), or an admin.
+  if (inq.createdById !== user.id && !isAdmin(user) && !(await isCurrentAccountOwner(inq.customerId, user.id))) {
+    throw new Error("Only the inquiry's owner, the client's sales in-charge or an admin can attach documents.");
+  }
   const clean = z.record(z.array(inquiryDocSchema)).parse(docs);
   await setInquiryDocs(inquiryId, clean);
   revalidatePath(`/inquiries/${inquiryId}`);

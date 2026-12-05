@@ -13,6 +13,7 @@ import { cache } from "react";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { coerceBir2303, type Bir2303Record } from "@/lib/bir2303";
+import { withFirstHolder } from "@/lib/account-transfer";
 
 export const ACCOUNT_REGISTRY_KEY = "__account_registry__";
 
@@ -329,20 +330,28 @@ export async function mergeAccountsRegistry(
  * Picked out of the registry by Postgres, so the blob never leaves it.
  */
 export async function transferredAccountHistories(): Promise<Map<string, AccountAssignment[]>> {
-  const rows = await prisma.$queryRaw<{ customerId: string; history: unknown }[]>`
-    select a.key as "customerId", a.value -> 'history' as "history"
-    from "QuotationTemplate" t, jsonb_each(t."config" -> 'accounts') a
+  const rows = await prisma.$queryRaw<{ customerId: string; history: unknown; firstById: string | null; firstByName: string | null; firstAt: Date | null }[]>`
+    select a.key as "customerId", a.value -> 'history' as "history",
+           fi."createdById" as "firstById", u."name" as "firstByName", fi."createdAt" as "firstAt"
+    from "QuotationTemplate" t
+    cross join lateral jsonb_each(t."config" -> 'accounts') a
+    left join lateral (
+      select i."createdById", i."createdAt" from "Inquiry" i where i."customerId" = a.key order by i."createdAt" asc limit 1
+    ) fi on true
+    left join "User" u on u."id" = fi."createdById"
     where t."layoutKey" = ${ACCOUNT_REGISTRY_KEY}
       and jsonb_typeof(t."config" -> 'accounts') = 'object'
       and jsonb_typeof(a.value -> 'history') = 'array'
-      and jsonb_array_length(a.value -> 'history') >= 2
-  `.catch(() => [] as { customerId: string; history: unknown }[]);
+      and jsonb_array_length(a.value -> 'history') >= 1
+  `.catch(() => [] as { customerId: string; history: unknown; firstById: string | null; firstByName: string | null; firstAt: Date | null }[]);
   const out = new Map<string, AccountAssignment[]>();
   for (const r of rows) {
     if (!Array.isArray(r.history)) continue;
-    const h = (r.history as Record<string, unknown>[])
+    const recorded = (r.history as Record<string, unknown>[])
       .filter((x) => x && typeof x.userId === "string" && typeof x.startedAt === "string")
       .map((x) => ({ userId: String(x.userId), name: String(x.name ?? ""), startedAt: String(x.startedAt), endedAt: x.endedAt ? String(x.endedAt) : null }));
+    // A transfer recorded without the first holder (lib/account-transfer).
+    const h = withFirstHolder(recorded, r.firstById && r.firstAt ? { userId: r.firstById, name: r.firstByName ?? "", createdAt: r.firstAt.toISOString() } : null);
     if (h.length >= 2) out.set(r.customerId, h);
   }
   return out;
