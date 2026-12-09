@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, Store } from "lucide-react";
 import { prisma } from "@/lib/db";
 import { getStockCatalogue } from "@/lib/stock-catalogue";
+import { isCurrentAccountOwner } from "@/lib/account";
 import { getCurrentUser, isAdmin } from "@/lib/auth";
 import { canViewOrderAmounts, canViewSupplier } from "@/lib/price-visibility";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -645,7 +646,10 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
   // single-batch Phase 5 flow). Chosen by Sales/admin as soon as production has
   // started (so finished items can go out while the rest is still being made),
   // right up until the single-batch delivery begins.
-  const isPreparerViewer = viewer != null && viewer.id === quote.preparedById;
+  // The order's salesperson: the preparer, or the client's current sales in-charge
+  // after an account transfer (owner-approved 2026-12-09).
+  const isPreparerViewer = viewer != null
+    && (viewer.id === quote.preparedById || (await isCurrentAccountOwner(quote.inquiry.customer.id, viewer.id)));
   const multiMode = wf.deliveryMode === "multi";
   const canManageMulti = adminViewer || isPreparerViewer;
   // Only an Engineer, the Payment Approver or an admin may enable batch delivery.

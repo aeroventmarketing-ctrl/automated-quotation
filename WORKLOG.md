@@ -1,3 +1,22 @@
+## 2026-12-09 · Phase 5 (owner-approved): the client's current sales in-charge acts as the order's salesperson
+
+Follow-up to #652 on order 3231S (PGA Green, Desiree → Flor Gil). Asked whether the later delivery steps —
+which named only the quotation's preparer — should also accept the client's current salesperson, the
+owner answered: *"yes, allow the current salesperson."* This is a change in **who** may press them; the
+steps, their order and their gates are unchanged.
+
+- New `isOrderSalesperson` (orders/actions): the preparer, or the client's current sales in-charge
+  (`isCurrentAccountOwner`). It replaces the preparer-only check in: multiple-batch management
+  (`canManageMultiDelivery` → office pick up, multiple-batch, multi-batch pick up, open a batch), the
+  batch's **Sales** steps (`advanceMultiBatch`), batch documents (`saveMultiBatchDoc`), cancel a batch,
+  **Record payment** (`recordOrderPayment`) and the closing documents (`loadForCloseDoc`).
+- The order page's matching flag (`isPreparerViewer`) follows the same rule, so the buttons appear for them.
+- Unchanged: steps that already accept any Sales user (Sales 2nd QC, office pick-up proof); Mark
+  delivered is Logistics' / the Warehouseman's.
+
+Verified on the role harness (account Sam → Desiree, order prepared by Sam, multiple-batch): Desiree and
+Sam see **Open delivery batch**, another salesperson does not; Desiree opened a batch (saved as hers).
+
 ## 2026-12-09 · Transferred accounts: the new sales in-charge can read payment slips and sale documents
 
 The owner, on order 3231S (PGA Green, transferred Desiree → Flor Gil): *"Flor Gil still cannot upload proof

@@ -11,6 +11,7 @@ import { realignSkus } from "@/lib/item-sku-align";
 import { skuFor, type SkuIndex } from "@/lib/item-sku";
 import { COMPANY } from "@/lib/config";
 import { getCurrentUser, isAdmin } from "@/lib/auth";
+import { isCurrentAccountOwner } from "@/lib/account";
 import { coercePurchaseOrder, formatPoNumber, isIssuedFromStockLine, issuedFromStockLine, isToPurchaseLine, toPurchaseLine, poLineFromPRItem, poTotals, type POLine, type PurchaseOrder } from "@/lib/purchase-order";
 import { buildPoPriceCatalog, cataloguePriceForLine } from "@/lib/po-price-catalog";
 import { poMemberIds, poBatchId } from "@/lib/purchase-batch";
@@ -381,6 +382,18 @@ async function loadWorkflow(quotationId: string) {
   });
   if (!quote) throw new Error("Order not found");
   return { quote, cls: (quote.classification as Record<string, unknown>) ?? {}, wf: readOrderWorkflow(quote.classification) };
+}
+
+/**
+ * The order's salesperson: the quotation's preparer or — after the client's account
+ * was transferred — the client's current sales in-charge (owner-approved 2026-12-09,
+ * order 3231S: Desiree → Flor Gil). Used where Phase 5 named "the preparer".
+ */
+async function isOrderSalesperson(quotationId: string, preparedById: string | null | undefined, userId: string): Promise<boolean> {
+  if (preparedById && preparedById === userId) return true;
+  const q = await prisma.quotation.findUnique({ where: { id: quotationId }, select: { inquiry: { select: { customerId: true } } } });
+  const customerId = q?.inquiry?.customerId;
+  return !!customerId && (await isCurrentAccountOwner(customerId, userId));
 }
 
 async function saveWorkflow(quotationId: string, cls: Record<string, unknown>, workflow: unknown) {
@@ -4818,11 +4831,11 @@ const mbStepSchema = z.object({
   paymentProof: z.object({ path: z.string(), name: z.string(), uploadedAt: z.string() }).nullish(),
 });
 
-/** Sales (the order's preparer) or an admin. */
-async function canManageMultiDelivery(userId: string, preparedById: string | null): Promise<boolean> {
+/** Sales (the order's preparer or the client's current sales in-charge) or an admin. */
+async function canManageMultiDelivery(quotationId: string, userId: string, preparedById: string | null): Promise<boolean> {
   const user = await getCurrentUser();
   if (!user || user.id !== userId) return false;
-  return isAdmin(user) || userId === preparedById;
+  return isAdmin(user) || (await isOrderSalesperson(quotationId, preparedById, userId));
 }
 function orderedMap(items: { qty: number; descriptionSnapshot: string }[]): Map<string, number> {
   const m = new Map<string, number>();
@@ -4880,7 +4893,7 @@ export async function setOfficePickup(quotationId: string, enabled: boolean): Pr
   const user = await getCurrentUser();
   if (!user) throw new Error("Unauthorized");
   const { quote, cls, wf } = await loadWorkflow(quotationId);
-  if (!(await canManageMultiDelivery(user.id, quote.preparedById))) {
+  if (!(await canManageMultiDelivery(quotationId, user.id, quote.preparedById))) {
     throw new Error("Only the order's salesperson or an admin can set office pick up.");
   }
   // Office pickup (no production) — allowed on from-stock and bought-in orders
@@ -4941,7 +4954,7 @@ export async function setMultiDelivery(quotationId: string): Promise<void> {
   const user = await getCurrentUser();
   if (!user) throw new Error("Unauthorized");
   const { quote, cls, wf } = await loadWorkflow(quotationId);
-  if (!((await canManageMultiDelivery(user.id, quote.preparedById)) || (await canEnableBatchDelivery(user)))) {
+  if (!((await canManageMultiDelivery(quotationId, user.id, quote.preparedById)) || (await canEnableBatchDelivery(user)))) {
     throw new Error("Only Sales, an Engineer, the Payment Approver or an admin can choose multiple-batch delivery.");
   }
   // Batch delivery must be enabled first (Engineer / Payment Approver / admin).
@@ -4972,7 +4985,7 @@ export async function setMultiBatchPickup(quotationId: string, enabled: boolean)
   const { quote, cls, wf } = await loadWorkflow(quotationId);
   if (wf.fulfillmentMode === "delivery") throw new Error("A pick-up mode must be on to use multi-batch pick up.");
   if (enabled) {
-    if (!(await canManageMultiDelivery(user.id, quote.preparedById))) {
+    if (!(await canManageMultiDelivery(quotationId, user.id, quote.preparedById))) {
       throw new Error("Only the order's salesperson or an admin can turn on multi-batch pick up.");
     }
     // Available from when the goods are released up until just before the order is
@@ -5000,7 +5013,7 @@ export async function createMultiBatch(quotationId: string, input: z.infer<typeo
     select: { classification: true, preparedById: true, items: { select: { qty: true, descriptionSnapshot: true } } },
   });
   if (!quote) throw new Error("Order not found");
-  if (!(await canManageMultiDelivery(user.id, quote.preparedById))) throw new Error("Only Sales or an admin can open a delivery batch.");
+  if (!(await canManageMultiDelivery(quotationId, user.id, quote.preparedById))) throw new Error("Only Sales or an admin can open a delivery batch.");
   const d = mbCreateSchema.parse(input);
   const wf = readOrderWorkflow(quote.classification);
   const cls = (quote.classification as Record<string, unknown>) ?? {};
@@ -5093,7 +5106,7 @@ export async function saveMultiBatchDoc(quotationId: string, batchId: string, ke
   const roles = await getWorkflowRoles();
   const quote = await prisma.quotation.findUnique({ where: { id: quotationId }, select: { preparedById: true } });
   // Plant pick up: the Warehouseman makes the batch's delivery form / documents.
-  const ok = isAdmin(user) || quote?.preparedById === user.id
+  const ok = isAdmin(user) || (await isOrderSalesperson(quotationId, quote?.preparedById, user.id))
     || userHasWorkflowRole(roles, user.id, "accounting" as WorkflowRoleKey)
     || userHasWorkflowRole(roles, user.id, "warehouse" as WorkflowRoleKey);
   if (!ok) throw new Error("Only Accounting, the Warehouseman, Sales or an admin can attach delivery documents.");
@@ -5170,9 +5183,10 @@ export async function advanceMultiBatch(quotationId: string, batchId: string, st
   // A step may permit more than one role (e.g. the produced quality test — Technical
   // Head OR 1st Quality Inspector). Allow the actor if they hold ANY of them.
   const stepRoles = mbStepRoles(stepDef);
+  const salesperson = stepRoles.includes("sales") && (await isOrderSalesperson(quotationId, quote.preparedById, user.id));
   const allowed =
     isAdmin(user) ||
-    stepRoles.some((r) => (r === "sales" ? quote.preparedById === user.id : userHasWorkflowRole(roles, user.id, r as WorkflowRoleKey)));
+    stepRoles.some((r) => (r === "sales" ? salesperson : userHasWorkflowRole(roles, user.id, r as WorkflowRoleKey)));
   if (!allowed) {
     const who = stepRoles.map((r) => (r === "sales" ? "Sales" : workflowRoleLabel(r))).join(" or ");
     throw new Error(`Only ${who} or an admin can do this step.`);
@@ -5240,7 +5254,7 @@ export async function cancelMultiBatch(quotationId: string, batchId: string): Pr
   const { quote, cls, wf } = await loadWorkflow(quotationId);
   const batch = wf.deliveryBatches.find((b) => b.id === batchId);
   if (!batch) throw new Error("Delivery batch not found.");
-  if (!(isAdmin(user) || batch.createdByName === user.name || quote.preparedById === user.id)) {
+  if (!(isAdmin(user) || batch.createdByName === user.name || (await isOrderSalesperson(quotationId, quote.preparedById, user.id)))) {
     throw new Error("Only the batch's creator, Sales or an admin can cancel it.");
   }
   let saleUpdate: Record<string, unknown> | null = null;
@@ -5284,10 +5298,10 @@ export async function recordOrderPayment(quotationId: string, input: z.infer<typ
   if (!quote) throw new Error("Order not found");
   const roles = await getWorkflowRoles();
   const allowed = isAdmin(user)
-    || quote.preparedById === user.id
     || user.role === "ENGINEER"
     || userHasWorkflowRole(roles, user.id, "accounting")
-    || userHasWorkflowRole(roles, user.id, "payment_approver");
+    || userHasWorkflowRole(roles, user.id, "payment_approver")
+    || (await isOrderSalesperson(quotationId, quote.preparedById, user.id));
   if (!allowed) throw new Error("Only Sales, Accounting, the Payment Approver, an Engineer or an admin can record a payment.");
   const d = recordPaymentSchema.parse(input);
   const amount = Number.isFinite(d.amount) ? Math.max(0, d.amount) : 0;
@@ -5624,7 +5638,7 @@ async function loadForCloseDoc(quotationId: string, key: string) {
   // The Warehouseman's delivery form stays warehouse-only (handled below).
   const salesActor = user.role === "SALES" || user.role === "ENGINEER";
   const ok = isAdmin(user)
-    || quote.preparedById === user.id
+    || (await isOrderSalesperson(quotationId, quote.preparedById, user.id))
     || userHasWorkflowRole(roles, user.id, "accounting" as WorkflowRoleKey)
     || (salesActor && key !== "delivery_form")
     // Logistics attaches/removes the proof of delivery (the "pod" slot only).
