@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isCurrentAccountOwner } from "@/lib/account";
 import sharp from "sharp";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
@@ -149,7 +150,7 @@ export async function POST(req: NextRequest) {
 
     const quote = await prisma.quotation.findUnique({
       where: { id: body.quotationId },
-      select: { id: true, preparedById: true, classification: true },
+      select: { id: true, preparedById: true, classification: true, inquiry: { select: { customerId: true } } },
     });
     if (!quote) return NextResponse.json({ error: "Order not found" }, { status: 404 });
 
@@ -157,6 +158,9 @@ export async function POST(req: NextRequest) {
     const roles = await getWorkflowRoles();
     const allowed = admin
       || quote.preparedById === user.id
+      // The client's current sales in-charge — an account transferred to them
+      // keeps the previous salesperson as the preparer (the owner's 3231S, Flor Gil).
+      || (!!quote.inquiry?.customerId && (await isCurrentAccountOwner(quote.inquiry.customerId, user.id)))
       || user.role === "ENGINEER"
       || userHasWorkflowRole(roles, user.id, "accounting")
       || userHasWorkflowRole(roles, user.id, "payment_approver");
