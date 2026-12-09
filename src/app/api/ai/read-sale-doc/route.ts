@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isCurrentAccountOwner } from "@/lib/account";
 import sharp from "sharp";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
@@ -98,6 +99,8 @@ export async function POST(req: NextRequest) {
   const isPaymentApprover = userHasWorkflowRole(roles, user.id, "payment_approver");
   const allowed = admin
     || quote.preparedById === user.id
+    // The client's current sales in-charge (a transferred account keeps the old preparer).
+    || (!!quote.inquiry?.customerId && (await isCurrentAccountOwner(quote.inquiry.customerId, user.id)))
     || user.role === "ENGINEER"
     || userHasWorkflowRole(roles, user.id, "accounting")
     || isPaymentApprover;

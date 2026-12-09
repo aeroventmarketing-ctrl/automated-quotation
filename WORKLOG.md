@@ -1,3 +1,18 @@
+## 2026-12-09 · Transferred accounts: the new sales in-charge can read payment slips and sale documents
+
+The owner, on order 3231S (PGA Green, transferred Desiree → Flor Gil): *"Flor Gil still cannot upload proof
+of payment"* — the new payment row read **"Not allowed"**.
+
+- The proof itself uploaded; the refusal came from the AI **read slip** (`/api/ai/read-deposit-slip`) that
+  runs on it, which allowed the quotation's preparer, Engineers, Accounting, the Payment Approver and the
+  admin — not the client's current sales in-charge. A transferred order keeps the old salesperson as
+  its preparer. The same gap in the AI sale-document reader (`/api/ai/read-sale-doc`).
+- Both now also allow the client's **current sales in-charge** (`isCurrentAccountOwner`), the rule the
+  quotation's own sale / revision actions already use.
+
+Verified on the role harness: an account transferred to Desiree on an order Sam prepared — Desiree passes
+the read-slip permission (Sam still does); another salesperson is still refused.
+
 ## 2026-12-05 · Transferred accounts: the new holder can attach documents · the first holder is recorded · Hand over open work
 
 The owner, on PGA GREEN GLOBAL SOLUTIONS COMPANY: *"Cannot upload document in transferred client account.
