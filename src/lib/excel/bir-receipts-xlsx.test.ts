@@ -106,7 +106,7 @@ describe("the evaluator agrees with Excel", () => {
     const after = await cellValues(out);
     const checks: [string, string][] = [
       ["Input", "K3"], ["Input", "K4"], ["Input", "K10"], ["Input", "B11"], ["Input", "B13"], ["Input", "B15"], ["Input", "B16"], ["Input", "B7"],
-      ["SI", "B1"], ["SI", "B2"], ["SI", "E3"], ["SI", "A7"], ["SI", "C7"], ["SI", "J7"], ["SI", "K7"], ["SI", "K8"], ["SI", "K14"], ["SI", "K15"], ["SI", "K16"], ["SI", "E16"], ["SI", "E19"], ["SI", "K18"], ["SI", "K20"],
+      ["SI", "B1"], ["SI", "B2"], ["SI", "E3"], ["SI", "A7"], ["SI", "C7"], ["SI", "J7"], ["SI", "K7"], ["SI", "K8"], ["SI", "K14"], ["SI", "K15"], ["SI", "K16"], ["SI", "D16"], ["SI", "D17"], ["SI", "D18"], ["SI", "D19"], ["SI", "K18"], ["SI", "K20"],
       ["DR", "B1"], ["DR", "I1"], ["DR", "B2"], ["DR", "B3"], ["DR", "A5"], ["DR", "C6"],
       ["CR", "L4"], ["CR", "B5"], ["CR", "B6"], ["CR", "B7"], ["CR", "I5"], ["CR", "F7"], ["CR", "L8"], ["CR", "G10"], ["CR", "L12"], ["CR", "B13"], ["CR", "G14"],
     ];

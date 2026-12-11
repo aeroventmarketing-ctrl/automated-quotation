@@ -1,3 +1,24 @@
+## 2026-12-11 · Receipt Generation: the updated Sales Invoice (SI) pattern
+
+The owner uploaded `bir-receipts-template_updated12022026.xlsx`: *"update Sales Invoice pattern in Receipt
+Generation … Update on the SI tab only, do not update other tab."*
+
+What changed on SI, and what was taken into `templates/bir-receipts-template.xlsx`:
+- The VAT breakdown (VATable sales, VAT-exempt, zero-rated, VAT amount — rows 16–19) moved from column
+  **E** to column **D**; D17/D18 carry the uploaded `0.00` number format (one cell style appended to the
+  shared style table — no existing style changed, so Input / DR / CR look the same).
+- Row 14 is **17.1** high (was 20.15).
+- The new drawing on SI: a **"Less Witholding Tax"** text box beside K18 and a black bar at J18.
+
+Kept as they were, on purpose:
+- Input, DR and CR — byte-for-byte unchanged.
+- SI's column widths (incl. column A at 7.86) and automatic row heights: the uploaded file differs only by
+  Excel's re-save rounding from another PC, and the owner had set A to 7.86 (#645).
+- SI's printer settings stay the **EPSON LQ-310** (the uploaded file carried a Brother DCP-T830DW).
+
+Tests: the evaluator test now checks D16–D19 against Excel's cached values; receipts suites pass. A
+generated SI (rendered to PDF) matches the uploaded sheet's layout.
+
 ## 2026-12-09 · Phase 5 (owner-approved): the client's current sales in-charge acts as the order's salesperson
 
 Follow-up to #652 on order 3231S (PGA Green, Desiree → Flor Gil). Asked whether the later delivery steps —
