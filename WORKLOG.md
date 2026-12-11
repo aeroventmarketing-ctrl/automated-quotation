@@ -1,3 +1,15 @@
+## 2026-12-11 · Request RUSH: the client's current sales in-charge too
+
+The owner: *"allow Flor to request rush too"* (order 3231S, account transferred Desiree → Flor Gil; follow-up
+to #653). **Request RUSH** was the quotation preparer's only.
+
+- `canRequestRush` (lib/rush-order — tested) also accepts the client's current sales in-charge
+  (`accountHolder`); the server action (`rushStep`) checks `isCurrentAccountOwner`, and the order page
+  shows the button to them. Approve / decline / mark / remove stay the Payment Approver's or an admin's.
+
+Verified on the role harness (account Sam → Desiree, order prepared by Sam): Sam and Desiree see
+**Request RUSH**, another salesperson does not; Desiree sent a request (saved as requested by her).
+
 ## 2026-12-11 · Receipt Generation: the updated Sales Invoice (SI) pattern
 
 The owner uploaded `bir-receipts-template_updated12022026.xlsx`: *"update Sales Invoice pattern in Receipt

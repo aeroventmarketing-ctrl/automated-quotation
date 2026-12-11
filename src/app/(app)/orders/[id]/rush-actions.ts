@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { getCurrentUser, isAdmin } from "@/lib/auth";
+import { isCurrentAccountOwner } from "@/lib/account";
 import { getWorkflowRoles, userHasWorkflowRole, type WorkflowRoleKey } from "@/lib/workflow-roles";
 import { logActivity } from "@/lib/activity-log";
 import { readOrderWorkflow } from "@/lib/order-workflow";
@@ -34,14 +35,16 @@ export async function rushStep(quotationId: string, step: RushStep): Promise<Rus
     if (!user) return { ok: false, error: "Please sign in again." };
     const q = await prisma.quotation.findUnique({
       where: { id: quotationId },
-      select: { id: true, quoteNumber: true, preparedById: true, classification: true },
+      select: { id: true, quoteNumber: true, preparedById: true, classification: true, inquiry: { select: { customerId: true } } },
     });
     if (!q) return { ok: false, error: "Order not found." };
 
     const roles = await getWorkflowRoles();
     const decider = canDecideRush({ admin: isAdmin(user), paymentApprover: userHasWorkflowRole(roles, user.id, "payment_approver" as WorkflowRoleKey) });
     if (step.kind === "request") {
-      if (!canRequestRush({ userId: user.id, preparedById: q.preparedById })) {
+      const accountHolder = q.preparedById !== user.id && !!q.inquiry?.customerId
+        && (await isCurrentAccountOwner(q.inquiry.customerId, user.id));
+      if (!canRequestRush({ userId: user.id, preparedById: q.preparedById, accountHolder })) {
         return { ok: false, error: "Only the order's Sales in-charge can request RUSH." };
       }
     } else if (!decider) {

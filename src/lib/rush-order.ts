@@ -74,9 +74,12 @@ export const isRushActive = (classification: unknown): boolean => readRush(class
 
 // --- Who ------------------------------------------------------------------------
 
-/** The order's Sales in-charge — the person who prepared its quotation. */
-export const canRequestRush = (o: { userId: string | null | undefined; preparedById: string | null | undefined }): boolean =>
-  !!o.userId && !!o.preparedById && o.userId === o.preparedById;
+/**
+ * The order's Sales in-charge — the person who prepared its quotation, or the
+ * client's current sales in-charge after an account transfer (`accountHolder`).
+ */
+export const canRequestRush = (o: { userId: string | null | undefined; preparedById: string | null | undefined; accountHolder?: boolean }): boolean =>
+  !!o.userId && ((!!o.preparedById && o.userId === o.preparedById) || o.accountHolder === true);
 
 /** Approve / decline a request, mark RUSH directly, remove it: the Payment Approver or an admin. */
 export const canDecideRush = (o: { admin: boolean; paymentApprover: boolean }): boolean => o.admin || o.paymentApprover;
