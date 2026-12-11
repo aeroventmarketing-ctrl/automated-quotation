@@ -96,6 +96,8 @@ import { orderMaterialPurchase } from "@/lib/order-material-purchase";
 import { readRush, isRushActive, rushDaysLeft, canRequestRush, canDecideRush } from "@/lib/rush-order";
 import { RushBadge } from "@/components/rush-badge";
 import { RushControl } from "./rush-control";
+import { ContractingToggle, ManpowerPayroll } from "./contracting-control";
+import { readContracting, payrollTotal, totalExpenses, canKeepContracting } from "@/lib/order-contracting";
 import { canGenerateReceipts } from "@/lib/receipts-access";
 import { boughtInPurchasePending } from "@/lib/bought-in-pending";
 import { receiptsApplyTo } from "@/lib/bir-receipts";
@@ -881,9 +883,21 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
   const rushDays = rushDaysLeft(readClientDue(quote.classification)?.date, manilaDay(new Date()) ?? "");
   const rushTitle = rushOn ? <RushBadge daysLeft={rushDays} size="xs" className="ml-2 align-middle" /> : null;
   const rushCard = rushOn ? "border-red-400 ring-1 ring-red-300 dark:border-red-800 dark:ring-red-900" : "";
-  // Total Material Purchase (Phase 1 box) — admin and the Payment Approver only.
+  // Contracting (lib/order-contracting) — the owner: a tick box, then the manpower
+  // payroll used on the order. Admin, Payment Approver and Accounting keep it and
+  // see its figures.
+  const contracting = readContracting(quote.classification);
+  const canKeepContract = !restricted && canKeepContracting({
+    admin: adminViewer,
+    paymentApprover: viewer != null && userHasWorkflowRole(assignments, viewer.id, "payment_approver" as WorkflowRoleKey),
+    accounting: viewer != null && userHasWorkflowRole(assignments, viewer.id, "accounting" as WorkflowRoleKey),
+  });
+  const manpowerPayroll = payrollTotal(contracting);
+  // Total Material Purchase (Phase 1 box) — admin and the Payment Approver; on a
+  // Contracting order Accounting too (its Total Expenses includes it).
   const materialPurchase =
     adminViewer || (viewer != null && userHasWorkflowRole(assignments, viewer.id, "payment_approver" as WorkflowRoleKey))
+      || (contracting.enabled && canKeepContract)
       ? orderMaterialPurchase(purchaseRequests)
       : null;
   // Possible duplicate requests (lib/duplicate-requests) — the owner: shown to
@@ -1085,6 +1099,25 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
               </div>
             </div>
           )}
+          {/* Contracting — Manpower Payroll, then Total Expenses (= material + payroll). */}
+          {materialPurchase && contracting.enabled && canKeepContract && (
+            <>
+              <div className="pt-1">
+                <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Manpower Payroll</div>
+                <div className="text-lg font-semibold tabular-nums">{formatCurrency(manpowerPayroll, "PHP")}</div>
+                <div className="text-[11px] text-muted-foreground">
+                  {contracting.payroll.length === 0
+                    ? "No payroll entered yet"
+                    : `${contracting.payroll.length} payroll entr${contracting.payroll.length === 1 ? "y" : "ies"} · see Manpower Payroll below`}
+                </div>
+              </div>
+              <div className="pt-1">
+                <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Total Expenses</div>
+                <div className="text-lg font-semibold tabular-nums">{formatCurrency(totalExpenses(materialPurchase.total, manpowerPayroll), "PHP")}</div>
+                <div className="text-[11px] text-muted-foreground">Total Material Purchase + Manpower Payroll</div>
+              </div>
+            </>
+          )}
           </div>
           {/* Client Due Date — the owner: "at the farthest right side … a date picker
               below the word … to monitor the client due." A date to watch; it gates
@@ -1106,6 +1139,15 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
               canDecide={canDecideRush({ admin: adminViewer, paymentApprover: viewer != null && userHasWorkflowRole(assignments, viewer.id, "payment_approver" as WorkflowRoleKey) })}
               closed={wf.stage === "closed"}
             />
+            {!restricted && (
+              <ContractingToggle
+                orderId={quote.id}
+                enabled={contracting.enabled}
+                setByName={contracting.setByName}
+                setAt={contracting.setAt}
+                canEdit={canKeepContract}
+              />
+            )}
           </div>
         </CardContent>
       </Card>
@@ -1410,6 +1452,16 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
           <CardHeader className="pb-2"><CardTitle className="text-sm">Receipt Generation</CardTitle></CardHeader>
           <CardContent>
             <ReceiptGeneration initial={receiptInitial} />
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Contracting — the manpower payroll used on the order (above Admin override). */}
+      {contracting.enabled && canKeepContract && (
+        <Card id="manpower-payroll" className="scroll-mt-24">
+          <CardHeader className="pb-2"><CardTitle className="text-sm">Manpower Payroll</CardTitle></CardHeader>
+          <CardContent>
+            <ManpowerPayroll orderId={quote.id} entries={contracting.payroll} total={manpowerPayroll} today={manilaDay(new Date()) ?? ""} />
           </CardContent>
         </Card>
       )}
