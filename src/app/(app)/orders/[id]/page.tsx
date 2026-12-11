@@ -648,8 +648,8 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
   // right up until the single-batch delivery begins.
   // The order's salesperson: the preparer, or the client's current sales in-charge
   // after an account transfer (owner-approved 2026-12-09).
-  const isPreparerViewer = viewer != null
-    && (viewer.id === quote.preparedById || (await isCurrentAccountOwner(quote.inquiry.customer.id, viewer.id)));
+  const viewerIsAccountHolder = viewer != null && (await isCurrentAccountOwner(quote.inquiry.customer.id, viewer.id));
+  const isPreparerViewer = viewer != null && (viewer.id === quote.preparedById || viewerIsAccountHolder);
   const multiMode = wf.deliveryMode === "multi";
   const canManageMulti = adminViewer || isPreparerViewer;
   // Only an Engineer, the Payment Approver or an admin may enable batch delivery.
@@ -1102,7 +1102,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
               rush={rush}
               daysLeft={rushDays}
               hasClientDue={!!readClientDue(quote.classification)?.date}
-              canRequest={canRequestRush({ userId: viewer?.id, preparedById: quote.preparedById })}
+              canRequest={canRequestRush({ userId: viewer?.id, preparedById: quote.preparedById, accountHolder: viewerIsAccountHolder })}
               canDecide={canDecideRush({ admin: adminViewer, paymentApprover: viewer != null && userHasWorkflowRole(assignments, viewer.id, "payment_approver" as WorkflowRoleKey) })}
               closed={wf.stage === "closed"}
             />

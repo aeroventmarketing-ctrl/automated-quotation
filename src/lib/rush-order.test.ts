@@ -16,6 +16,9 @@ describe("who", () => {
     expect(canRequestRush({ userId: "s1", preparedById: "s1" })).toBe(true);
     expect(canRequestRush({ userId: "s2", preparedById: "s1" })).toBe(false);
     expect(canRequestRush({ userId: null, preparedById: "s1" })).toBe(false);
+    // The client's current sales in-charge after an account transfer (3231S: Desiree → Flor Gil).
+    expect(canRequestRush({ userId: "s2", preparedById: "s1", accountHolder: true })).toBe(true);
+    expect(canRequestRush({ userId: null, preparedById: "s1", accountHolder: true })).toBe(false);
     expect(canDecideRush({ admin: true, paymentApprover: false })).toBe(true);
     expect(canDecideRush({ admin: false, paymentApprover: true })).toBe(true);
     expect(canDecideRush({ admin: false, paymentApprover: false })).toBe(false);
