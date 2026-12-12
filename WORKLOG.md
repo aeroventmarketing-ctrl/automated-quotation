@@ -1,3 +1,27 @@
+## 2026-12-11 · Orders: Contracting tick box · Manpower Payroll · Total Expenses
+
+The owner: *"put a word 'Contracting' and a tick box. Once ticked, another box will appear above admin
+override where we can add the manpower payroll used in the said order. Manpower Payroll amount will show
+below Total Material Purchase and Total Expenses will show below Manpower Payroll (= Total Material
+Purchase + Manpower Payroll)."* Clarified: **several entries** (date, description, amount); the **admin,
+Payment Approver and Accounting** tick it, keep the payroll and see the figures; the tick box sits in the
+**Phase 1 box**, under Rush Order.
+
+- `lib/order-contracting` (tested): the record on the order's classification (`contracting`), the steps
+  (tick / untick, add / edit / remove an entry, with checks), `payrollTotal`, `totalExpenses`, and who
+  keeps it. It gates nothing in the workflow. Unticking keeps the entries but counts them nowhere;
+  re-ticking brings them back.
+- `contractingStep` (orders/[id]/contracting-actions): writes only the `contracting` key, guarded by the
+  record it read, so two people entering payroll at once can't lose each other's lines; logged to Activity.
+- Order page: **Contracting** tick box in Phase 1 (others see it greyed once ticked); **Manpower Payroll**
+  and **Total Expenses** under Total Material Purchase; the **Manpower Payroll** box above Admin override.
+  On a Contracting order Accounting now also sees Total Material Purchase (its Total Expenses includes it).
+
+Verified on the role harness: Accounting ticked it and added two entries (₱18,000 + ₱12,000.50) → Phase 1
+read Material ₱17,200 · Payroll ₱30,000.50 · Total Expenses ₱47,200.50 for Accounting, admin and the Payment
+Approver; the Payment Approver edited and removed an entry and the figures followed; Sales sees the
+tick box greyed and no figures; the Warehouseman sees neither.
+
 ## 2026-12-11 · Request RUSH: the client's current sales in-charge too
 
 The owner: *"allow Flor to request rush too"* (order 3231S, account transferred Desiree → Flor Gil; follow-up
