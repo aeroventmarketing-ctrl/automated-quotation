@@ -116,3 +116,28 @@ export function applyContractingStep(
     payroll: current.payroll.map((e) => (e.id === step.id ? { ...e, ...entry, byName: ctx.byName, at: ctx.at } : e)),
   };
 }
+
+// --- Utilization ---------------------------------------------------------------
+// The owner, 2026-12-14: *"In Total Material Purchase and Manpower Payroll, add
+// percent utilization. For Material Purchase, limit to 60% … 50% is amber, 55%–60%
+// is red. For Manpower Payroll, limit to 25% … 20% is amber, 25% is red."*
+// Clarified: a percent of the order amount NET OF VAT; past the limit stays red
+// with an "Over …% limit" tag (display only — nothing is blocked); shown on
+// Contracting orders; Total Expenses gets a percent with no band of its own.
+
+export type UtilBand = "ok" | "amber" | "red";
+export interface UtilBands { amber: number; red: number; limit: number }
+export interface Utilization { pct: number; band: UtilBand; overLimit: boolean; limit: number | null }
+
+export const MATERIAL_UTIL: UtilBands = { amber: 50, red: 55, limit: 60 };
+export const MANPOWER_UTIL: UtilBands = { amber: 20, red: 25, limit: 25 };
+
+/** `cost` as a percent of `base` (the order's sales net of VAT); null when there is no base. */
+export function utilization(cost: number, base: number, bands?: UtilBands): Utilization | null {
+  if (!Number.isFinite(base) || base <= 0 || !Number.isFinite(cost)) return null;
+  const raw = (cost / base) * 100;
+  const pct = Math.round(raw * 10) / 10;
+  if (!bands) return { pct, band: "ok", overLimit: false, limit: null };
+  const band: UtilBand = raw >= bands.red ? "red" : raw >= bands.amber ? "amber" : "ok";
+  return { pct, band, overLimit: raw > bands.limit + 1e-9, limit: bands.limit };
+}

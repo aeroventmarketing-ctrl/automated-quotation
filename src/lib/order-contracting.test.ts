@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyContractingStep, canKeepContracting, payrollTotal, readContracting, totalExpenses, type OrderContracting } from "./order-contracting";
+import { applyContractingStep, canKeepContracting, payrollTotal, readContracting, totalExpenses, utilization, MATERIAL_UTIL, MANPOWER_UTIL, type OrderContracting } from "./order-contracting";
 
 const ctx = { byName: "Michelle Cotura", at: "2026-12-11T02:00:00.000Z", newId: "p1" };
 const ok = (r: OrderContracting | string): OrderContracting => {
@@ -58,5 +58,37 @@ describe("order contracting", () => {
     expect(canKeepContracting({ admin: false, paymentApprover: true, accounting: false })).toBe(true);
     expect(canKeepContracting({ admin: false, paymentApprover: false, accounting: true })).toBe(true);
     expect(canKeepContracting({ admin: false, paymentApprover: false, accounting: false })).toBe(false);
+  });
+});
+
+describe("utilization", () => {
+  it("is a percent of the base, rounded to one decimal", () => {
+    // 3424F: ₱121,730.40 ÷ 1.12 = ₱108,687.86 net of VAT.
+    expect(utilization(54054, 108687.86, MATERIAL_UTIL)).toEqual({ pct: 49.7, band: "ok", overLimit: false, limit: 60 });
+    expect(utilization(3000, 108687.86, MANPOWER_UTIL)).toEqual({ pct: 2.8, band: "ok", overLimit: false, limit: 25 });
+    expect(utilization(57054, 108687.86)).toEqual({ pct: 52.5, band: "ok", overLimit: false, limit: null });
+  });
+
+  it("bands material: amber from 50%, red from 55%, over the limit past 60%", () => {
+    const at = (p: number) => utilization(p, 100, MATERIAL_UTIL)!;
+    expect(at(49.99).band).toBe("ok");
+    expect(at(50).band).toBe("amber");
+    expect(at(54.99).band).toBe("amber");
+    expect(at(55).band).toBe("red");
+    expect(at(60)).toMatchObject({ band: "red", overLimit: false });
+    expect(at(60.01)).toMatchObject({ band: "red", overLimit: true });
+  });
+
+  it("bands manpower: amber from 20%, red at 25%, over the limit past 25%", () => {
+    const at = (p: number) => utilization(p, 100, MANPOWER_UTIL)!;
+    expect(at(19.99).band).toBe("ok");
+    expect(at(20).band).toBe("amber");
+    expect(at(25)).toMatchObject({ band: "red", overLimit: false });
+    expect(at(25.5)).toMatchObject({ band: "red", overLimit: true });
+  });
+
+  it("has nothing to show without a base", () => {
+    expect(utilization(100, 0, MATERIAL_UTIL)).toBeNull();
+    expect(utilization(100, Number.NaN, MATERIAL_UTIL)).toBeNull();
   });
 });

@@ -1,3 +1,25 @@
+## 2026-12-14 · Contracting orders: utilization % on Material Purchase, Manpower Payroll and Total Expenses
+
+The owner: *"In Total Material Purchase and Manpower Payroll, add percent utilization. For Material
+Purchase, limit to 60% … 50% is amber, 55%–60% is red. For Manpower Payroll, limit to 25% … 20% is amber,
+25% is red."* Clarified: a percent of the **order amount net of VAT**; past the limit it stays red with an
+**"Over N% limit"** tag (display only, nothing blocked); shown on **Contracting orders only**; Total Expenses
+gets a percent with no colour band.
+
+- `utilization` + `MATERIAL_UTIL` / `MANPOWER_UTIL` (lib/order-contracting — tested): Material green under
+  50%, amber 50% to under 55%, red from 55%, over the limit past 60%; Manpower green under 20%, amber 20% to
+  under 25%, red from 25%, over the limit past 25%. Rounded to one decimal for display; the band uses the
+  exact value.
+- The base is the commission's net of VAT (`netOfVat`, lib/sales-commission): ÷1.12 for VAT-inclusive /
+  VAT-added orders, the amount as is otherwise. 3424F: ₱121,730.40 → ₱108,687.86, so Material ₱54,054 is
+  49.7% and Payroll ₱3,000 is 2.8%.
+- Order page: a coloured pill beside each figure (`UtilizationPill`) and one line under Total Expenses
+  naming the base and the limits. Same viewers as the figures (admin, Payment Approver, Accounting).
+
+Verified on the role harness (₱100,000 order → ₱89,285.71 net): payroll ₱20,000 = 22.4% amber; ₱30,000 =
+33.6% red + "Over 25% limit"; a ₱30,000 order with ₱17,200 material = 64.2% red + "Over 60% limit"; a
+non-Contracting order shows no percent.
+
 ## 2026-12-11 · Orders: Contracting tick box · Manpower Payroll · Total Expenses
 
 The owner: *"put a word 'Contracting' and a tick box. Once ticked, another box will appear above admin
