@@ -11,7 +11,7 @@ import { canViewOrderAmounts, canViewSupplier } from "@/lib/price-visibility";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { formatCurrency, formatDate, formatDateTime } from "@/lib/utils";
-import { buildCommissions, allDeals } from "@/lib/sales-commission";
+import { buildCommissions, allDeals, netOfVat } from "@/lib/sales-commission";
 import { payableTotal } from "@/lib/quote";
 import { isClientRestricted, CLIENT_HIDDEN } from "@/lib/client-visibility";
 import { getWorkflowRoles, userHasWorkflowRole, usersWithWorkflowRole, workflowRoleLabel, WORKFLOW_ROLE_KEYS, type WorkflowRoleKey } from "@/lib/workflow-roles";
@@ -97,7 +97,8 @@ import { readRush, isRushActive, rushDaysLeft, canRequestRush, canDecideRush } f
 import { RushBadge } from "@/components/rush-badge";
 import { RushControl } from "./rush-control";
 import { ContractingToggle, ManpowerPayroll } from "./contracting-control";
-import { readContracting, payrollTotal, totalExpenses, canKeepContracting } from "@/lib/order-contracting";
+import { readContracting, payrollTotal, totalExpenses, canKeepContracting, utilization, MATERIAL_UTIL, MANPOWER_UTIL } from "@/lib/order-contracting";
+import { UtilizationPill } from "./utilization-pill";
 import { canGenerateReceipts } from "@/lib/receipts-access";
 import { boughtInPurchasePending } from "@/lib/bought-in-pending";
 import { receiptsApplyTo } from "@/lib/bir-receipts";
@@ -900,6 +901,16 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
       || (contracting.enabled && canKeepContract)
       ? orderMaterialPurchase(purchaseRequests)
       : null;
+  // Utilization on a Contracting order — each cost as a percent of the order
+  // amount net of VAT (the commission base, lib/sales-commission netOfVat).
+  const salesNetOfVat = netOfVat(quote, value);
+  const contractUtil = materialPurchase && contracting.enabled && canKeepContract
+    ? {
+        material: utilization(materialPurchase.total, salesNetOfVat, MATERIAL_UTIL),
+        manpower: utilization(manpowerPayroll, salesNetOfVat, MANPOWER_UTIL),
+        total: utilization(totalExpenses(materialPurchase.total, manpowerPayroll), salesNetOfVat),
+      }
+    : null;
   // Possible duplicate requests (lib/duplicate-requests) — the owner: shown to
   // the Purchaser, the Payment Approver and the admin, who may press "Not a
   // duplicate". A warning only.
@@ -1091,7 +1102,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
           {materialPurchase && (
             <div className="pt-3">
               <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Total Material Purchase</div>
-              <div className="text-lg font-semibold tabular-nums">{formatCurrency(materialPurchase.total, "PHP")}</div>
+              <div className="text-lg font-semibold tabular-nums">{formatCurrency(materialPurchase.total, "PHP")}{contractUtil && <UtilizationPill u={contractUtil.material} />}</div>
               <div className="text-[11px] text-muted-foreground">
                 {materialPurchase.poCount === 0
                   ? "No approved purchase order yet"
@@ -1104,7 +1115,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
             <>
               <div className="pt-1">
                 <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Manpower Payroll</div>
-                <div className="text-lg font-semibold tabular-nums">{formatCurrency(manpowerPayroll, "PHP")}</div>
+                <div className="text-lg font-semibold tabular-nums">{formatCurrency(manpowerPayroll, "PHP")}{contractUtil && <UtilizationPill u={contractUtil.manpower} />}</div>
                 <div className="text-[11px] text-muted-foreground">
                   {contracting.payroll.length === 0
                     ? "No payroll entered yet"
@@ -1113,8 +1124,13 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
               </div>
               <div className="pt-1">
                 <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Total Expenses</div>
-                <div className="text-lg font-semibold tabular-nums">{formatCurrency(totalExpenses(materialPurchase.total, manpowerPayroll), "PHP")}</div>
+                <div className="text-lg font-semibold tabular-nums">{formatCurrency(totalExpenses(materialPurchase.total, manpowerPayroll), "PHP")}{contractUtil && <UtilizationPill u={contractUtil.total} />}</div>
                 <div className="text-[11px] text-muted-foreground">Total Material Purchase + Manpower Payroll</div>
+                {salesNetOfVat > 0 && (
+                  <div className="pt-1 text-[11px] text-muted-foreground">
+                    Utilization: % of {formatCurrency(salesNetOfVat, "PHP")}, the order amount net of VAT · Material limit {MATERIAL_UTIL.limit}% (amber from {MATERIAL_UTIL.amber}%, red from {MATERIAL_UTIL.red}%) · Manpower limit {MANPOWER_UTIL.limit}% (amber from {MANPOWER_UTIL.amber}%)
+                  </div>
+                )}
               </div>
             </>
           )}
