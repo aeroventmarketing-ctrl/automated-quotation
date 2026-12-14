@@ -904,9 +904,11 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
   // Utilization on a Contracting order — each cost as a percent of the order
   // amount net of VAT (the commission base, lib/sales-commission netOfVat).
   const salesNetOfVat = netOfVat(quote, value);
+  // Material's percent shows wherever Total Material Purchase does (the owner,
+  // 2026-12-14, on 4378F); Manpower and Total Expenses on Contracting orders.
+  const materialUtil = materialPurchase ? utilization(materialPurchase.total, salesNetOfVat, MATERIAL_UTIL) : null;
   const contractUtil = materialPurchase && contracting.enabled && canKeepContract
     ? {
-        material: utilization(materialPurchase.total, salesNetOfVat, MATERIAL_UTIL),
         manpower: utilization(manpowerPayroll, salesNetOfVat, MANPOWER_UTIL),
         total: utilization(totalExpenses(materialPurchase.total, manpowerPayroll), salesNetOfVat),
       }
@@ -1102,12 +1104,18 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
           {materialPurchase && (
             <div className="pt-3">
               <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Total Material Purchase</div>
-              <div className="text-lg font-semibold tabular-nums">{formatCurrency(materialPurchase.total, "PHP")}{contractUtil && <UtilizationPill u={contractUtil.material} />}</div>
+              <div className="text-lg font-semibold tabular-nums">{formatCurrency(materialPurchase.total, "PHP")}<UtilizationPill u={materialUtil} /></div>
               <div className="text-[11px] text-muted-foreground">
                 {materialPurchase.poCount === 0
                   ? "No approved purchase order yet"
                   : `${materialPurchase.poCount} approved / budgeted PO${materialPurchase.poCount === 1 ? "" : "s"} · PO total, before EWT`}
               </div>
+              {/* On a Contracting order the line under Total Expenses names the base. */}
+              {materialUtil && !contractUtil && (
+                <div className="text-[11px] text-muted-foreground">
+                  Utilization: % of {formatCurrency(salesNetOfVat, "PHP")}, the order amount net of VAT · limit {MATERIAL_UTIL.limit}% (amber from {MATERIAL_UTIL.amber}%, red from {MATERIAL_UTIL.red}%)
+                </div>
+              )}
             </div>
           )}
           {/* Contracting — Manpower Payroll, then Total Expenses (= material + payroll). */}
