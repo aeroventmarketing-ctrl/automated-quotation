@@ -1,3 +1,17 @@
+## 2026-12-14 · Material utilization % on every order
+
+The owner, on order 4378F (NEO EASTAR, not ticked Contracting): *"percent utilization not showing."* It
+showed on Contracting orders only, as first agreed. Clarified: show **Material's** percent on **every
+order**; Manpower Payroll and Total Expenses stay on Contracting orders; outside Contracting, Total
+Material Purchase stays the admin's and the Payment Approver's.
+
+- Order page: Total Material Purchase carries its coloured percent (amber from 50%, red from 55%, "Over
+  60% limit" past 60%) wherever it shows, with a line naming the base (the order amount net of VAT) when
+  the order isn't Contracting. 4378F: ₱111,469.60 of ₱519,559.63 = 21.5%.
+
+Verified on the role harness (order not Contracting): the Payment Approver sees ₱17,200 · 19.3% and the base
+line; Accounting and Sales see no Total Material Purchase, as before.
+
 ## 2026-12-14 · Contracting orders: utilization % on Material Purchase, Manpower Payroll and Total Expenses
 
 The owner: *"In Total Material Purchase and Manpower Payroll, add percent utilization. For Material
