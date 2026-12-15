@@ -63,7 +63,7 @@ export default async function CashVoucherPrintPage({ params }: { params: Promise
         <Link href="/cash-requests" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
           <ArrowLeft className="h-3.5 w-3.5" /> Back to cash requests
         </Link>
-        <PrintButton />
+        <PrintButton id={cr.id} />
       </div>
 
       <div id="voucher-sheet" className="mx-auto max-w-[760px] rounded-md border bg-white p-10 text-black">

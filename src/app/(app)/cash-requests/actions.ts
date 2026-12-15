@@ -18,10 +18,15 @@ import {
   CASH_MAIN_ORDER,
   cashMainIndex,
   priorCashStatuses,
+  coerceCashLines,
+  cashBucket,
+  cashCategoryLabel,
   type CashRequestStatus,
   type CashCategoryKey,
 } from "@/lib/cash-request";
-import { requestorDeptKey, PRODUCTION_DEPTS, REQUISITION_DEPT_KEYS } from "@/lib/order-workflow";
+import { canEditCashDetails, cashEditKey, coerceCashEditRecord, diffCashDetails, CASH_EDIT_FIELD_LABEL, type CashDetails } from "@/lib/cash-request-edit";
+import { refuse, done, type ActionResult } from "@/lib/action-result";
+import { requestorDeptKey, requisitionDeptLabel, PRODUCTION_DEPTS, REQUISITION_DEPT_KEYS } from "@/lib/order-workflow";
 import { round2 } from "@/lib/quote";
 
 /** Claim the next cash-voucher number — a plain 7-digit sequence, e.g. "0000810"
@@ -277,44 +282,126 @@ export async function rejectCashRequest(id: string, reason: string): Promise<voi
 }
 
 /**
- * Admin: edit a cash request's details on ANY status. The P&L reads these rows
- * on the fly, so an edited amount / department is reflected immediately.
+ * Edit a cash request's details — purpose, type, department, amount, breakdown
+ * lines and note — and record what changed in its edit history
+ * (lib/cash-request-edit). Pending / Approved: admin, Payment Approver,
+ * Accounting. Budgeted: admin, Payment Approver. Anything else: admin only.
+ * The status never moves; an edit to what the printed voucher carries flags it
+ * for a reprint. The P&L reads these rows on the fly, so an edited amount /
+ * department is reflected immediately.
  */
-export async function adminEditCashRequest(id: string, input: {
+export async function editCashRequest(id: string, input: {
   purpose: string;
   category?: string;
   dept?: string | null;
   amount?: string;
   lines?: { description: string; amount: string }[];
   note?: string;
-}): Promise<void> {
+}): Promise<ActionResult> {
+  try {
+    const user = await getCurrentUser();
+    if (!user) return refuse("Please sign in again.");
+    const roles = await getWorkflowRoles();
+    const pa = userHasWorkflowRole(roles, user.id, "payment_approver" as WorkflowRoleKey);
+    const acct = userHasWorkflowRole(roles, user.id, "accounting" as WorkflowRoleKey);
+    const pr = await prisma.cashRequest.findUnique({ where: { id } });
+    if (!pr) return refuse("Cash request not found.");
+    const status = pr.status as CashRequestStatus;
+    if (!canEditCashDetails({ admin: isAdmin(user), paymentApprover: pa, accounting: acct }, status)) {
+      const bucket = cashBucket(status);
+      return refuse(
+        bucket === "budgeted"
+          ? "Once budgeted, only the Payment Approver or an admin can edit this request."
+          : bucket === "pending" || bucket === "approved"
+            ? "Only Accounting, the Payment Approver or an admin can edit this request."
+            : "Only an admin can edit a rejected, cancelled or completed request.",
+      );
+    }
+    const purpose = (input.purpose ?? "").trim();
+    if (!purpose) return refuse("Describe what the cash is for.");
+    const category = input.category ? (CASH_CATEGORIES.find((c) => c.key === input.category)?.key ?? pr.category) : pr.category;
+    const dept = input.dept != null && REQUISITION_DEPT_KEYS.has(String(input.dept)) ? String(input.dept) : pr.dept;
+    const lines = input.lines != null
+      ? input.lines
+          .map((l) => ({ description: String(l.description ?? "").trim(), amount: round2(num(l.amount)) }))
+          .filter((l) => l.description !== "" || l.amount !== 0)
+      : coerceCashLines(pr.lines);
+    if (lines.some((l) => l.amount < 0)) return refuse("A breakdown line can't be negative.");
+    const linesTotal = round2(lines.reduce((a, l) => a + l.amount, 0));
+    const amount = input.amount != null && input.amount.trim() !== "" ? round2(num(input.amount)) : (lines.length ? linesTotal : Number(pr.amount));
+    if (!(amount > 0)) return refuse("Enter the amount (greater than zero).");
+    const note = input.note != null ? (input.note.trim() || null) : pr.note;
+
+    const details = (d: { purpose: string; category: string; dept: string | null; amount: number; lines: { description: string; amount: number }[]; note: string | null }): CashDetails => ({
+      purpose: d.purpose,
+      categoryLabel: cashCategoryLabel(d.category),
+      deptLabel: d.dept ? requisitionDeptLabel(d.dept) : "",
+      amount: d.amount,
+      lines: d.lines,
+      note: d.note ?? "",
+    });
+    const changes = diffCashDetails(
+      details({ purpose: pr.purpose, category: pr.category, dept: pr.dept, amount: Number(pr.amount), lines: coerceCashLines(pr.lines), note: pr.note }),
+      details({ purpose, category, dept, amount, lines, note }),
+    );
+    if (changes.length === 0) return done;
+
+    const byRole = isAdmin(user) ? "Admin" : pa ? workflowRoleLabel("payment_approver" as WorkflowRoleKey) : workflowRoleLabel("accounting" as WorkflowRoleKey);
+    const entry = { at: new Date().toISOString(), byName: user.name, byRole, changes };
+    await prisma.$transaction(async (tx) => {
+      // Guard on the row as read, so two people editing at once can't silently
+      // overwrite each other.
+      const n = await tx.cashRequest.updateMany({
+        where: { id, updatedAt: pr.updatedAt },
+        data: {
+          purpose,
+          category,
+          dept,
+          amount: new Prisma.Decimal(amount.toFixed(2)),
+          lines: lines as unknown as Prisma.InputJsonValue,
+          note,
+        },
+      });
+      if (n.count === 0) throw new Error("STALE");
+      const key = cashEditKey(id);
+      const row = await tx.appSetting.findUnique({ where: { key } });
+      const rec = coerceCashEditRecord(row?.value);
+      const value = { ...rec, history: [...rec.history, entry] } as unknown as Prisma.InputJsonValue;
+      await tx.appSetting.upsert({ where: { key }, create: { key, value }, update: { value } });
+    });
+    await logActivity(user, {
+      action: "cash.request.edit",
+      category: "cash",
+      summary: `Cash request ${pr.number} edited: ${changes.map((c) => `${CASH_EDIT_FIELD_LABEL[c.field]} ${c.from} → ${c.to}`).join(" · ")}`,
+      entity: "cash",
+      entityId: id,
+      href: `/cash-requests?id=${id}`,
+    });
+    revalidatePath("/cash-requests");
+    revalidatePath("/management");
+    return done;
+  } catch (e) {
+    if (e instanceof Error && e.message === "STALE") return refuse("Someone changed this request just now — refresh and try again.");
+    throw e;
+  }
+}
+
+/**
+ * The cash voucher was printed (its Print button, or the browser's print) — a
+ * voucher flagged for a reprint after an edit is up to date again.
+ */
+export async function markCashVoucherPrinted(id: string): Promise<void> {
   const user = await getCurrentUser();
-  if (!user) throw new Error("Unauthorized");
-  if (!isAdmin(user)) throw new Error("Only an admin can edit a cash request.");
-  const pr = await loadOr404(id);
-  const purpose = (input.purpose ?? "").trim();
-  if (!purpose) throw new Error("Describe what the cash is for.");
-  const category = input.category ? (CASH_CATEGORIES.find((c) => c.key === input.category)?.key ?? pr.category) : pr.category;
-  const dept = input.dept != null && REQUISITION_DEPT_KEYS.has(String(input.dept)) ? String(input.dept) : pr.dept;
-  const lines = (input.lines ?? [])
-    .map((l) => ({ description: String(l.description ?? "").trim(), amount: num(l.amount) }))
-    .filter((l) => l.description !== "" || l.amount !== 0);
-  const linesTotal = lines.reduce((a, l) => a + l.amount, 0);
-  const amount = input.amount && input.amount.trim() !== "" ? num(input.amount) : (lines.length ? linesTotal : Number(pr.amount));
-  if (amount <= 0) throw new Error("Enter the amount (greater than zero).");
-  await prisma.cashRequest.update({
-    where: { id },
-    data: {
-      purpose,
-      category,
-      dept,
-      amount: new Prisma.Decimal(amount.toFixed(2)),
-      ...(input.lines != null ? { lines: lines as unknown as Prisma.InputJsonValue } : {}),
-      note: input.note != null ? (input.note.trim() || null) : pr.note,
-    },
-  });
+  if (!user) return;
+  const pr = await prisma.cashRequest.findUnique({ where: { id }, select: { id: true } });
+  if (!pr) return;
+  const key = cashEditKey(id);
+  const row = await prisma.appSetting.findUnique({ where: { key } });
+  // Only requests that were ever edited carry a record; nothing to clear otherwise.
+  if (!row) return;
+  const rec = coerceCashEditRecord(row.value);
+  await prisma.appSetting.update({ where: { key }, data: { value: { ...rec, printedAt: new Date().toISOString() } as unknown as Prisma.InputJsonValue } });
   revalidatePath("/cash-requests");
-  revalidatePath("/management");
 }
 
 /**

@@ -11,7 +11,8 @@ import type { CashRequestRow } from "@/lib/cash-request-row";
 import { cashBucket, isCompletedCashRequest, type CashBucket, type CashRequestStatus } from "@/lib/cash-request";
 import { ShowAllCompleted } from "@/components/show-all-completed";
 import { Input } from "@/components/ui/input";
-import { advanceCashRequest, cancelCashRequest, rejectCashRequest, adminEditCashRequest, adminDeleteCashRequest } from "./actions";
+import { advanceCashRequest, cancelCashRequest, rejectCashRequest, adminDeleteCashRequest } from "./actions";
+import { CashRequestEditor, CashEditHistory, EditButton } from "./cash-request-edit-panel";
 import { CashLiquidationPanel } from "./cash-liquidation-panel";
 import { AdminCashOverride } from "./admin-cash-override";
 
@@ -89,18 +90,6 @@ function CashRow({ r, highlight = false }: { r: CashRequestRow; highlight?: bool
   }
 
   const [editing, setEditing] = useState(false);
-  const [ePurpose, setEPurpose] = useState(r.purpose);
-  const [eAmount, setEAmount] = useState(String(r.amount));
-  const [eNote, setENote] = useState(r.note ?? "");
-
-  async function saveEdit() {
-    setBusy("edit"); setErr(null);
-    try {
-      await adminEditCashRequest(r.id, { purpose: ePurpose, amount: eAmount, note: eNote });
-      setEditing(false); router.refresh();
-    } catch (e) { setErr(e instanceof Error ? e.message : "Failed"); }
-    finally { setBusy(null); }
-  }
 
   async function del() {
     if (!window.confirm("Permanently delete this cash request? This cannot be undone.")) return;
@@ -123,6 +112,11 @@ function CashRow({ r, highlight = false }: { r: CashRequestRow; highlight?: bool
               <Link href={`/cash-requests/${r.id}/voucher`} target="_blank" className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
                 <Printer className="h-3.5 w-3.5" /> Print voucher
               </Link>
+            )}
+            {r.needsReprint && (
+              <span className="rounded-full border border-amber-400 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:bg-amber-950/40 dark:text-amber-300" title="The amount, breakdown or purpose changed after the voucher was prepared or last printed">
+                Details edited — reprint the voucher
+              </span>
             )}
           </div>
           <div className="mt-0.5 font-medium">{r.purpose}</div>
@@ -200,28 +194,19 @@ function CashRow({ r, highlight = false }: { r: CashRequestRow; highlight?: bool
 
       {r.canOverride && <AdminCashOverride id={r.id} priorStatuses={r.priorStatuses} />}
 
-      {/* Admin: edit key fields or delete this request, on any status. */}
-      {r.admin && (
-        editing ? (
-          <div className="mt-2 space-y-2 rounded-md border border-amber-300 bg-amber-50/60 p-2 dark:border-amber-800 dark:bg-amber-950/30">
-            <div className="text-xs font-semibold text-amber-800 dark:text-amber-300">Edit (admin)</div>
-            <Input className="h-8" placeholder="Purpose" value={ePurpose} onChange={(e) => setEPurpose(e.target.value)} />
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="flex items-center gap-1 text-xs text-muted-foreground">Amount<Input className="h-8 w-32" type="number" step="any" min={0} value={eAmount} onChange={(e) => setEAmount(e.target.value)} /></label>
-              <Input className="h-8 flex-1 min-w-[10rem]" placeholder="Note" value={eNote} onChange={(e) => setENote(e.target.value)} />
-            </div>
-            <p className="text-[10px] text-amber-700 dark:text-amber-400">This is the released amount. Before liquidation it&apos;s the figure the P&amp;L books; once liquidated, the P&amp;L uses the actual spend (edit it per line in the liquidation panel).</p>
-            <div className="flex items-center gap-2">
-              <Button size="sm" className="h-7 text-xs" disabled={busy === "edit"} onClick={saveEdit}>{busy === "edit" ? "Saving…" : "Save"}</Button>
-              <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => { setEditing(false); setEPurpose(r.purpose); setEAmount(String(r.amount)); setENote(r.note ?? ""); }}>Cancel</Button>
-            </div>
-          </div>
-        ) : (
-          <div className="mt-2 flex flex-wrap items-center gap-2 border-t pt-2">
-            <button type="button" onClick={() => setEditing(true)} className="rounded border px-2 py-0.5 text-xs font-medium hover:bg-accent">Edit (admin)</button>
+      {/* Edit details (lib/cash-request-edit) — Pending / Approved: admin, Payment
+          Approver, Accounting; Budgeted: admin, Payment Approver; else admin. The
+          edit history is open to everyone who sees the request. */}
+      {editing ? (
+        <CashRequestEditor r={r} onDone={() => setEditing(false)} />
+      ) : (r.canEdit || r.admin || r.editHistory.length > 0) && (
+        <div className="mt-2 flex flex-wrap items-center gap-2 border-t pt-2">
+          {r.canEdit && <EditButton onClick={() => setEditing(true)} />}
+          {r.admin && (
             <button type="button" onClick={del} disabled={busy === "delete"} className="rounded border border-destructive/40 px-2 py-0.5 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50">{busy === "delete" ? "…" : "Delete (admin)"}</button>
-          </div>
-        )
+          )}
+          <CashEditHistory history={r.editHistory} />
+        </div>
       )}
     </div>
   );
