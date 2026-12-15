@@ -11,7 +11,7 @@ import { refuse, done, type ActionResult } from "@/lib/action-result";
 import { coercePurchaseOrder } from "@/lib/purchase-order";
 import { nextCashNumber } from "@/lib/cash-number";
 import {
-  buildSchedule, canKeepInstallments, cashLinkOf, isYmd, monthDue, nextCheckNo, round2,
+  buildSchedule, canKeepInstallments, cashLinkOf, isYmd, markableCashMonths, monthDue, nextCheckNo, round2,
   type InstallmentMonth, type InstallmentPlan, type PayMode,
 } from "@/lib/installments";
 import { createPlanRow, loadInstallmentPlan, savePlanIfUnchanged } from "@/lib/installments-data";
@@ -142,6 +142,7 @@ export async function updateInstallmentMonth(planId: string, n: number, input: {
     const m = findMonth(p, n);
     if (!m) return "That month isn't on the plan.";
     if (m.cleared) return "This cheque is already cleared — undo the clearing first.";
+    if (m.paidManually) return "This month is recorded paid — undo that first.";
     if (m.cashRequestId) {
       const cr = await prisma.cashRequest.findUnique({ where: { id: m.cashRequestId }, select: { status: true } });
       const link = cashLinkOf(cr?.status);
@@ -243,6 +244,7 @@ export async function requestInstallmentCash(planId: string, n: number): Promise
   const res = await mutate(planId, async (p, who) => {
     const m = findMonth(p, n);
     if (!m || m.mode !== "cash") return "That month isn't paid in cash.";
+    if (m.paidManually) return "This month is already recorded paid.";
     if (m.cashRequestId) {
       const cr = await prisma.cashRequest.findUnique({ where: { id: m.cashRequestId }, select: { status: true } });
       const link = cashLinkOf(cr?.status);
@@ -344,5 +346,50 @@ export async function removeInstallmentPhoto(planId: string, n: number): Promise
     if (!m?.photo) return "There's no photo on that month.";
     m.photo = null;
     return { plan: p, text: `Month ${n}: cheque photo removed` };
+  });
+}
+
+// --- Cash months paid before the plan was entered ---------------------------------------
+
+const manilaToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+
+/**
+ * Record cash months as paid without a Cash Request — the owner's *"add the
+ * option to mark past cash months paid"*, for payments made before the plan was
+ * entered. One month (`onYMD` chosen), or every past-due unpaid cash month at once,
+ * each on its own due date. Refused for a month whose Cash Request is on its way
+ * or already paid.
+ */
+export async function markCashMonthsPaid(planId: string, items: { n: number; onYMD: string }[], note: string): Promise<ActionResult> {
+  return mutate(planId, async (p, who) => {
+    if (items.length === 0) return "No months to mark.";
+    const today = manilaToday();
+    const statuses = new Map<string, string>();
+    const ids = p.months.map((m) => m.cashRequestId).filter((x): x is string => !!x);
+    if (ids.length) {
+      for (const r of await prisma.cashRequest.findMany({ where: { id: { in: ids } }, select: { id: true, status: true } })) statuses.set(r.id, r.status as string);
+    }
+    const markable = new Set(markableCashMonths(p, today, (id) => statuses.get(id) ?? null, false).map((m) => m.n));
+    const at = new Date().toISOString();
+    for (const it of items) {
+      const m = findMonth(p, it.n);
+      if (!m || m.mode !== "cash") return `Month ${it.n} isn't paid in cash.`;
+      if (!markable.has(it.n)) return `Month ${it.n} is already paid, or its Cash Request is on its way.`;
+      if (!isYmd(it.onYMD)) return `Pick the date month ${it.n} was paid.`;
+      if (it.onYMD > today) return "The paid date can't be in the future.";
+      m.paidManually = { on: it.onYMD, byName: who.name, at, note: note.trim().slice(0, 200) };
+    }
+    const ns = items.map((i) => i.n).sort((a, b) => a - b);
+    return { plan: p, text: `${ns.length === 1 ? `Month ${ns[0]}` : `Months ${ns.join(", ")}`} recorded paid in cash${note.trim() ? ` (${note.trim()})` : ""}` };
+  });
+}
+
+/** Undo a cash month recorded paid by hand. */
+export async function unmarkCashMonthPaid(planId: string, n: number): Promise<ActionResult> {
+  return mutate(planId, (p) => {
+    const m = findMonth(p, n);
+    if (!m?.paidManually) return "That month isn't recorded paid.";
+    m.paidManually = null;
+    return { plan: p, text: `Month ${n}: cash payment record undone` };
   });
 }
