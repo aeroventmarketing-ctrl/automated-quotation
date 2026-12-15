@@ -62,7 +62,10 @@ export function InstallmentCheques({ rows, totals, horizonDays = 60 }: {
                       <div className="text-[11px] text-muted-foreground">{r.description}{r.poNumber ? ` · ${r.poNumber}` : ""}</div>
                     </td>
                     <td className="py-1.5 pr-2 text-xs text-muted-foreground">{r.n} of {r.of}</td>
-                    <td className="py-1.5 pr-2 text-xs">{r.checkNo ? <><span className="font-mono">#{r.checkNo}</span>{r.bank ? ` · ${r.bank}` : ""}</> : <span className="text-muted-foreground">not written yet</span>}</td>
+                    <td className="py-1.5 pr-2 text-xs">
+                      {r.checkNo ? <><span className="font-mono">#{r.checkNo}</span>{r.bank ? ` · ${r.bank}` : ""}</> : <span className="text-muted-foreground">not written yet</span>}
+                      {r.photoPath && <> · <a href={`/api/installment-uploads?path=${encodeURIComponent(r.photoPath)}`} target="_blank" rel="noreferrer" className="text-primary hover:underline">view</a></>}
+                    </td>
                     <td className="py-1.5 pr-2 text-right tabular-nums">{peso(r.amount)}</td>
                     <td className="py-1.5">
                       <span className={`inline-block rounded-full border px-2 py-0.5 text-[11px] font-semibold ${TONE[r.state] ?? "border-border bg-muted text-muted-foreground"}`}>{MONTH_STATE_LABEL[r.state]}</span>

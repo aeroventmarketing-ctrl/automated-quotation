@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  addMonthsYMD, buildSchedule, installmentChequeRows, installmentChequeTotals, canKeepInstallments, canSeeInstallments, cashLinkOf, coercePlan, monthState, nextCheckNo, planSummary,
+  addMonthsYMD, buildSchedule, installmentChequeRows, installmentChequeTotals, installmentTasks, installmentsDueThisMonth, ledgerRows, canKeepInstallments, canSeeInstallments, cashLinkOf, coercePlan, monthState, nextCheckNo, planSummary,
   type InstallmentMonth, type InstallmentPlan,
 } from "./installments";
 
@@ -46,7 +46,7 @@ describe("the schedule", () => {
 
 const month = (o: Partial<InstallmentMonth> = {}): InstallmentMonth => ({
   n: 1, dueYMD: "2027-01-15", amount: 10000, extra: 0, extraNote: "", mode: "pdc", bank: "BDO", checkNo: "001",
-  cleared: null, moves: [], cashRequestId: null, cashRequestNumber: null, ...o,
+  cleared: null, moves: [], cashRequestId: null, cashRequestNumber: null, photo: null, ...o,
 });
 
 describe("a month's state", () => {
@@ -131,5 +131,53 @@ describe("on the check register", () => {
   it("leaves out cancelled plans and cash months", () => {
     expect(installmentChequeRows([{ ...plan, cancelled: { byName: "x", at: "", reason: "y" } }], "2027-02-15")).toEqual([]);
     expect(installmentChequeRows([{ ...plan, months: plan.months.map((m) => ({ ...m, mode: "cash" as const })) }], "2027-02-15")).toEqual([]);
+  });
+});
+
+describe("reminders", () => {
+  const mk = (mode: "pdc" | "cash", firstCheckNo?: string): InstallmentPlan => {
+    const r = buildSchedule({ total: 40000, downPayment: 0, months: 4, firstDueYMD: "2027-01-10", mode, bank: "BDO", firstCheckNo });
+    if (typeof r === "string") throw new Error(r);
+    return { id: mode, supplier: "ACME", description: "", po: null, total: 40000, downPayment: 0, downPaymentYMD: null, months: r, createdBy: { byName: "", at: "" }, cancelled: null, history: [] };
+  };
+
+  it("asks for unwritten cheques within 30 days, and flags a written one clearing within 7", () => {
+    const noNumbers = installmentTasks([mk("pdc")], "2027-01-01", () => null);
+    expect(noNumbers.map((t) => [t.key, t.kind])).toEqual([["inst-write:pdc:1", "write_cheque"]]); // Feb 10 is 40 days off
+    const numbered = installmentTasks([mk("pdc", "100")], "2027-01-05", () => null);
+    expect(numbered.map((t) => [t.kind, t.action])).toEqual([["cheque_due", "Cheque #100 clears 2027-01-10 — fund the account"]]);
+  });
+
+  it("cash: request it within 7 days; nothing while its Cash Request is on its way; overdue after", () => {
+    const p = mk("cash");
+    expect(installmentTasks([p], "2027-01-05", () => null).map((t) => t.kind)).toEqual(["request_cash"]);
+    p.months[0].cashRequestId = "cr1";
+    expect(installmentTasks([p], "2027-01-05", () => "PENDING_APPROVAL")).toEqual([]);
+    expect(installmentTasks([p], "2027-01-12", () => "REJECTED").map((t) => [t.kind, t.action])).toEqual([["overdue", "Overdue — request the cash"]]);
+    expect(installmentTasks([p], "2027-01-12", () => "CASH_RELEASED")).toEqual([]);
+  });
+
+  it("due this month counts what's unpaid up to month end, overdue included", () => {
+    const p = mk("pdc", "100");
+    p.months[0].cleared = { on: "2027-01-10", byName: "x", at: "" };
+    expect(installmentsDueThisMonth([p], "2027-02-03", () => null)).toEqual({ amount: 10000, count: 1, overdue: 0, overdueAmount: 0, nextYMD: "2027-02-10" });
+    expect(installmentsDueThisMonth([p], "2027-02-20", () => null)).toEqual({ amount: 10000, count: 1, overdue: 1, overdueAmount: 10000, nextYMD: "2027-03-10" });
+  });
+});
+
+describe("the ledger", () => {
+  it("lists the down payment then each month, with how and when it was paid", () => {
+    const r = buildSchedule({ total: 30000, downPayment: 10000, months: 2, firstDueYMD: "2027-01-15", mode: "pdc", bank: "BDO", firstCheckNo: "7" });
+    if (typeof r === "string") throw new Error(r);
+    r[0].cleared = { on: "2027-01-16", byName: "Rey Gil", at: "" };
+    r[1].moves = [{ from: "2027-02-15", to: "2027-02-25", reason: "Insufficient funds", byName: "Rey Gil", at: "" }];
+    r[1].dueYMD = "2027-02-25";
+    const p: InstallmentPlan = { id: "x", supplier: "ACME", description: "Cutter", po: { prId: "pr", poNumber: "PO-1" }, total: 30000, downPayment: 10000, downPaymentYMD: "2026-12-01", months: r, createdBy: { byName: "", at: "" }, cancelled: null, history: [] };
+    const rows = ledgerRows(p, "2027-02-01", () => ({ status: null, releasedYMD: null }));
+    expect(rows.map((x) => [x.line, x.paidBy, x.status, x.paidOn, x.paid, x.remarks])).toEqual([
+      ["Down payment", "", "Paid", "2026-12-01", 10000, ""],
+      ["1 of 2", "PDC · BDO #7", "Paid", "2027-01-16", 10000, ""],
+      ["2 of 2", "PDC · BDO #8", "Scheduled", "", 0, "Moved 2027-02-15 to 2027-02-25: Insufficient funds"],
+    ]);
   });
 });

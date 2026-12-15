@@ -134,6 +134,20 @@ const appSettings: Counter = async () => {
 };
 
 /**
+ * Supplier installment plans (lib/installments) — one AppSetting row each.
+ * Narrower than `appSettings`: the busy settings rows (counters, the alarm
+ * baseline) must not re-render the heavy pages that only show the plans.
+ */
+const installmentPlans: Counter = async () => {
+  const r = await prisma.appSetting.aggregate({
+    where: { key: { startsWith: "installment-plan:" } },
+    _count: { _all: true },
+    _max: { updatedAt: true },
+  });
+  return { n: r._count._all, at: r._max.updatedAt };
+};
+
+/**
  * Which tables each page is built from.
  *
  * Err towards including a table rather than leaving it out: a scope that watches
@@ -161,11 +175,11 @@ const SCOPES: Record<ChangeScope, Counter[]> = {
   "order-detail": [oneQuotation, purchaseRequestsOfOrder, stockActions, stockItems],
   purchasing: [purchaseRequests],
   // …plus the installment plans' cheques (lib/installments — one AppSetting row each).
-  checks: [purchaseRequests, appSettings],
+  checks: [purchaseRequests, installmentPlans],
   requisitions: [purchaseRequests],
   "cash-requests": [cashRequests],
   // Supplier installment plans live in AppSetting; their cash months follow Cash Requests.
-  installments: [appSettings, cashRequests],
+  installments: [installmentPlans, cashRequests],
   calendar: [schedules],
   // The one screen that genuinely spans the app.
   "my-dashboard": [quotations, purchaseRequests, cashRequests, stockActions],
@@ -181,7 +195,7 @@ const SCOPES: Record<ChangeScope, Counter[]> = {
    * order or payment moves is not a stale dashboard — it is not worth a sixth
    * aggregate on every poll.
    */
-  management: [quotations, purchaseRequests, cashRequests, stockActions, stockItems, schedules],
+  management: [quotations, purchaseRequests, cashRequests, stockActions, stockItems, schedules, installmentPlans],
   /**
    * The approver alarm — mounted in the app-wide layout, so it polls from every
    * page, for every signed-in user, all day.

@@ -313,3 +313,36 @@ export async function deleteInstallmentPlan(planId: string): Promise<ActionResul
   revalidate();
   return done;
 }
+
+// --- Cheque photos ---------------------------------------------------------------------
+
+/**
+ * Record uploaded cheque photos on their months — one, or a whole stack handed
+ * over at once (the board assigns them to the months in order). Replaces a
+ * month's earlier photo.
+ */
+export async function attachInstallmentPhotos(planId: string, items: { n: number; path: string; name: string; uploadedAt: string }[]): Promise<ActionResult> {
+  return mutate(planId, (p, who) => {
+    if (items.length === 0) return "Choose the photos to attach.";
+    const seen = new Set<number>();
+    for (const it of items) {
+      const m = findMonth(p, it.n);
+      if (!m || m.mode !== "pdc") return `Month ${it.n} isn't paid by cheque.`;
+      if (seen.has(it.n)) return `Two photos for month ${it.n}.`;
+      seen.add(it.n);
+      if (!it.path.startsWith(`installments/${planId}/`) || it.path.includes("..")) return "That upload doesn't belong to this plan.";
+      m.photo = { path: it.path, name: String(it.name ?? "").slice(0, 200), uploadedAt: it.uploadedAt || new Date().toISOString(), byName: who.name };
+    }
+    const ns = items.map((i) => i.n).sort((a, b) => a - b);
+    return { plan: p, text: ns.length === 1 ? `Month ${ns[0]}: cheque photo attached` : `Cheque photos attached for months ${ns.join(", ")}` };
+  });
+}
+
+export async function removeInstallmentPhoto(planId: string, n: number): Promise<ActionResult> {
+  return mutate(planId, (p) => {
+    const m = findMonth(p, n);
+    if (!m?.photo) return "There's no photo on that month.";
+    m.photo = null;
+    return { plan: p, text: `Month ${n}: cheque photo removed` };
+  });
+}

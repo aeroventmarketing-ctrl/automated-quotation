@@ -2,7 +2,7 @@ import Link from "next/link";
 import { readClientDue } from "@/lib/order-client-due";
 import { isRushActive, rushDaysLeft } from "@/lib/rush-order";
 import { RushBadge } from "@/components/rush-badge";
-import { ClipboardList, Wallet, PackageX, Percent, TrendingUp, Factory, AlertTriangle, ShoppingCart, CalendarClock, Coins, CalendarDays, Scale, Banknote, RotateCcw, Store, Zap } from "lucide-react";
+import { ClipboardList, Wallet, PackageX, Percent, TrendingUp, Factory, AlertTriangle, ShoppingCart, CalendarClock, CalendarRange, Coins, CalendarDays, Scale, Banknote, RotateCcw, Store, Zap } from "lucide-react";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,6 +14,8 @@ import { payableTotal, round2 } from "@/lib/quote";
 import { getPrintedVouchers } from "@/lib/purchase-voucher";
 import { checkWatchSummary } from "@/lib/check-monitor";
 import { loadCheckRegister } from "@/lib/check-register";
+import { installmentsDueThisMonth } from "@/lib/installments";
+import { cashRequestStatuses, loadInstallmentPlans } from "@/lib/installments-data";
 import { coerceCheckDocs } from "@/lib/voucher-check";
 import { coercePurchaseOrder, poTotals } from "@/lib/purchase-order";
 import { coerceReconciliation, isReconciled } from "@/lib/purchase-reconcile";
@@ -621,6 +623,10 @@ export default async function ManagementPage() {
   // disagree about how many checks are outstanding or for how much.
   const checkRows = await loadCheckRegister(phToday);
   const checks = checkWatchSummary(checkRows);
+  // Supplier installments (lib/installments) — the owner's "Due this month" tile.
+  const instPlans = await loadInstallmentPlans();
+  const instCash = await cashRequestStatuses(instPlans).catch(() => new Map<string, string>());
+  const inst = installmentsDueThisMonth(instPlans, phToday, (id) => instCash.get(id) ?? null);
 
   // Late = past its client due date and not closed; most urgent first.
   rushRows.sort((a, b) => (a.daysLeft ?? 9999) - (b.daysLeft ?? 9999));
@@ -663,6 +669,19 @@ export default async function ManagementPage() {
       icon: CalendarClock,
       color: checks.duplicateNumbers > 0 || checks.overdue > 0 ? "#d03b3b" : checks.attention > 0 ? "#c2711a" : "#0f766e",
     },
+    // Supplier installments still unpaid this calendar month, overdue included.
+    ...(instPlans.length > 0 ? [{
+      label: "Installments due (mo.)",
+      value: formatCurrency(inst.amount, CURRENCY),
+      caption: inst.overdue > 0
+        ? `${inst.overdue} overdue · ${formatCurrency(inst.overdueAmount, CURRENCY)}`
+        : inst.count > 0
+          ? `${inst.count} payment${inst.count === 1 ? "" : "s"} this month`
+          : inst.nextYMD ? `next ${fmtDue(inst.nextYMD)}` : "all paid",
+      href: "/installments",
+      icon: CalendarRange,
+      color: inst.overdue > 0 ? "#d03b3b" : inst.count > 0 ? "#c2711a" : "#0f766e",
+    }] : []),
   ];
 
   return (

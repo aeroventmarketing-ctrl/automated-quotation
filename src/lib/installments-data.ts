@@ -48,3 +48,25 @@ export async function cashRequestStatuses(plans: InstallmentPlan[]): Promise<Map
   const rows = await prisma.cashRequest.findMany({ where: { id: { in: ids } }, select: { id: true, status: true } }).catch(() => []);
   return new Map(rows.map((r) => [r.id, r.status as string]));
 }
+
+/** Each Cash Request's status and the day its cash was released — for the ledger. */
+export async function cashRequestLedgerInfo(plans: InstallmentPlan[]): Promise<Map<string, { status: string | null; releasedYMD: string | null }>> {
+  const ids = [...new Set(plans.flatMap((p) => p.months.map((m) => m.cashRequestId).filter((x): x is string => !!x)))];
+  if (ids.length === 0) return new Map();
+  const rows = await prisma.cashRequest
+    .findMany({ where: { id: { in: ids } }, select: { id: true, status: true, releasedAt: true } })
+    .catch(() => []);
+  const ymd = (d: Date | null) => (d ? new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila", year: "numeric", month: "2-digit", day: "2-digit" }).format(d) : null);
+  return new Map(rows.map((r) => [r.id, { status: r.status as string, releasedYMD: ymd(r.releasedAt) }]));
+}
+
+/**
+ * The plans a ledger download covers: one supplier's (matched case-insensitively,
+ * cancelled plans included — they are part of the record), or every plan.
+ */
+export async function ledgerPlans(supplier: string | null): Promise<InstallmentPlan[]> {
+  const all = await loadInstallmentPlans();
+  const want = supplier?.trim().toLowerCase();
+  return (want ? all.filter((p) => p.supplier.trim().toLowerCase() === want) : all)
+    .sort((a, b) => a.supplier.localeCompare(b.supplier) || a.createdBy.at.localeCompare(b.createdBy.at));
+}

@@ -3,13 +3,14 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronDown, ChevronRight, Plus } from "lucide-react";
+import { ChevronDown, ChevronRight, Download, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import { buildSchedule, MAX_MONTHS, MIN_MONTHS, MONTH_STATE_LABEL, type InstallmentMonth, type InstallmentPlan, type MonthState, type PayMode, type PlanSummary } from "@/lib/installments";
+import { uploadDocument } from "@/lib/client-upload";
 import {
-  cancelInstallmentPlan, clearInstallmentCheque, createInstallmentPlan, deleteInstallmentPlan, moveInstallmentCheque,
+  attachInstallmentPhotos, removeInstallmentPhoto, cancelInstallmentPlan, clearInstallmentCheque, createInstallmentPlan, deleteInstallmentPlan, moveInstallmentCheque,
   requestInstallmentCash, setChequeRun, unclearInstallmentCheque, updateInstallmentMonth,
 } from "./actions";
 
@@ -80,9 +81,12 @@ export function InstallmentsBoard({ plans, canKeep, admin, todayYMD, suppliers, 
             </button>
           ))}
         </div>
-        {canKeep && !creating && (
-          <Button size="sm" onClick={() => setCreating(true)}><Plus className="mr-1 h-4 w-4" /> New installment plan</Button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {canKeep && plans.length > 0 && <LedgerLinks label="All suppliers' ledger" />}
+          {canKeep && !creating && (
+            <Button size="sm" onClick={() => setCreating(true)}><Plus className="mr-1 h-4 w-4" /> New installment plan</Button>
+          )}
+        </div>
       </div>
 
       {creating && <NewPlanForm suppliers={suppliers} pos={pos} onDone={() => setCreating(false)} />}
@@ -95,6 +99,20 @@ export function InstallmentsBoard({ plans, canKeep, admin, todayYMD, suppliers, 
         shown.map((p) => <PlanCard key={p.id} p={p} canKeep={canKeep} admin={admin} todayYMD={todayYMD} startOpen={p.id === focusId || shown.length === 1} />)
       )}
     </div>
+  );
+}
+
+/** Download the payments ledger — one supplier's, or every plan. Payment Approver / admin. */
+function LedgerLinks({ supplier, label }: { supplier?: string; label: string }) {
+  const q = supplier ? `?supplier=${encodeURIComponent(supplier)}` : "";
+  return (
+    <span className="inline-flex items-center gap-1 text-xs">
+      <Download className="h-3.5 w-3.5 text-muted-foreground" />
+      <span className="text-muted-foreground">{label}:</span>
+      <a href={`/installments/xlsx${q}`} className="font-medium text-primary hover:underline">Excel</a>
+      <span className="text-muted-foreground">·</span>
+      <a href={`/installments/pdf${q}`} className="font-medium text-primary hover:underline">PDF</a>
+    </span>
   );
 }
 
@@ -311,7 +329,30 @@ function PlanCard({ p, canKeep, admin, todayYMD, startOpen }: { p: PlanView; can
               {live && p.months.some((m) => m.mode === "pdc" && !m.cleared) && (
                 <button type="button" onClick={() => setRunOpen((o) => !o)} className="rounded border px-2 py-0.5 font-medium hover:bg-accent">Number cheques</button>
               )}
+              {live && p.months.some((m) => m.mode === "pdc" && !m.cleared && !m.photo) && (
+                <label className={`cursor-pointer rounded border px-2 py-0.5 font-medium hover:bg-accent ${busy ? "pointer-events-none opacity-50" : ""}`}>
+                  {busy ? "Uploading…" : "Upload cheque photos"}
+                  <input type="file" accept="image/*,application/pdf" multiple className="hidden" disabled={busy}
+                    onChange={async (e) => {
+                      const files = [...(e.target.files ?? [])].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+                      e.target.value = "";
+                      const targets = p.months.filter((m) => m.mode === "pdc" && !m.cleared && !m.photo);
+                      if (files.length === 0) return;
+                      const use = files.slice(0, targets.length);
+                      if (!window.confirm(`Attach ${use.length} photo${use.length === 1 ? "" : "s"} to months ${targets.slice(0, use.length).map((m) => m.n).join(", ")}, in file-name order?${files.length > targets.length ? ` (${files.length - targets.length} extra file${files.length - targets.length === 1 ? "" : "s"} will be skipped.)` : ""}`)) return;
+                      await act(async () => {
+                        const items = [];
+                        for (let i = 0; i < use.length; i++) {
+                          const doc = await uploadDocument("/api/installment-uploads", use[i], { planId: p.id });
+                          items.push({ n: targets[i].n, path: doc.path, name: doc.name, uploadedAt: doc.uploadedAt });
+                        }
+                        return attachInstallmentPhotos(p.id, items);
+                      });
+                    }} />
+                </label>
+              )}
               <button type="button" onClick={() => setShowHistory((o) => !o)} className="font-medium text-primary hover:underline">History ({p.history.length})</button>
+              {canKeep && <LedgerLinks supplier={p.supplier} label={`${p.supplier} ledger`} />}
               {live && (
                 <button type="button" disabled={busy} className="text-muted-foreground hover:text-destructive"
                   onClick={() => { const why = window.prompt("Why is this plan being cancelled?", ""); if (why) act(() => cancelInstallmentPlan(p.id, why)); }}>
@@ -437,7 +478,35 @@ function MonthRow({ planId, m, total, live, todayYMD }: { planId: string; m: Mon
       </td>
       <td className="py-1.5 pr-2 text-xs">
         {m.mode === "pdc" ? (
-          <>PDC{m.bank ? ` · ${m.bank}` : ""}{m.checkNo ? <span className="font-mono"> #{m.checkNo}</span> : <span className="text-muted-foreground"> · no cheque no.</span>}</>
+          <>
+            PDC{m.bank ? ` · ${m.bank}` : ""}{m.checkNo ? <span className="font-mono"> #{m.checkNo}</span> : <span className="text-muted-foreground"> · no cheque no.</span>}
+            <div className="mt-0.5 flex flex-wrap items-center gap-2">
+              {m.photo && (
+                <a href={`/api/installment-uploads?path=${encodeURIComponent(m.photo.path)}`} target="_blank" rel="noreferrer" className="font-medium text-primary hover:underline">View cheque</a>
+              )}
+              {live && !m.cleared && (
+                <label className={`cursor-pointer text-muted-foreground hover:text-foreground hover:underline ${busy ? "pointer-events-none opacity-50" : ""}`}>
+                  {m.photo ? "Replace photo" : "Attach photo"}
+                  <input type="file" accept="image/*,application/pdf" className="hidden" disabled={busy}
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = "";
+                      if (!f) return;
+                      await act(async () => {
+                        const doc = await uploadDocument("/api/installment-uploads", f, { planId });
+                        return attachInstallmentPhotos(planId, [{ n: m.n, path: doc.path, name: doc.name, uploadedAt: doc.uploadedAt }]);
+                      });
+                    }} />
+                </label>
+              )}
+              {live && m.photo && !m.cleared && (
+                <button type="button" disabled={busy} className="text-muted-foreground hover:text-destructive"
+                  onClick={() => { if (window.confirm("Remove this cheque photo?")) act(() => removeInstallmentPhoto(planId, m.n)); }}>
+                  Remove
+                </button>
+              )}
+            </div>
+          </>
         ) : (
           <>Cash{m.cashRequestId && <> · <Link href={`/cash-requests?id=${m.cashRequestId}`} className="text-primary hover:underline">CR {m.cashRequestNumber}</Link></>}</>
         )}

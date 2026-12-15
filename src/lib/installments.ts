@@ -41,6 +41,8 @@ export interface InstallmentMonth {
   // Cash — paid through a Cash Request
   cashRequestId: string | null;
   cashRequestNumber: string | null;
+  // A photo of the cheque, as the POs' cheques have (`/api/installment-uploads`).
+  photo: { path: string; name: string; uploadedAt: string; byName: string } | null;
 }
 
 export interface InstallmentPlan {
@@ -119,6 +121,7 @@ export function buildSchedule(input: {
     moves: [],
     cashRequestId: null,
     cashRequestNumber: null,
+    photo: null,
   }));
 }
 
@@ -152,6 +155,10 @@ export function coercePlan(v: unknown): InstallmentPlan | null {
               : [],
             cashRequestId: str(m.cashRequestId) || null,
             cashRequestNumber: str(m.cashRequestNumber) || null,
+            photo: (() => {
+              const ph = m.photo as Record<string, unknown> | null;
+              return ph && typeof ph === "object" && str(ph.path) ? { path: str(ph.path), name: str(ph.name), uploadedAt: str(ph.uploadedAt), byName: str(ph.byName) } : null;
+            })(),
           } satisfies InstallmentMonth;
         })
     : [];
@@ -289,6 +296,7 @@ export interface InstallmentChequeRow {
   checkNo: string;
   state: MonthState;
   moved: boolean;
+  photoPath: string | null;
 }
 
 /** Every PDC month of the live plans that isn't cleared yet, earliest first. */
@@ -311,6 +319,7 @@ export function installmentChequeRows(plans: InstallmentPlan[], todayYMD: string
           checkNo: m.checkNo,
           state: monthState(m, todayYMD, null),
           moved: m.moves.length > 0,
+          photoPath: m.photo?.path ?? null,
         })),
     )
     .sort((a, b) => a.dueYMD.localeCompare(b.dueYMD) || a.supplier.localeCompare(b.supplier));
@@ -330,4 +339,140 @@ export function installmentChequeTotals(rows: InstallmentChequeRow[]): { issued:
     firstPriority: round2(issued.filter((r) => r.state === "due" || r.state === "overdue").reduce((s, r) => s + r.amount, 0)),
     issuedCount: issued.length,
   };
+}
+
+// --- Reminders ---------------------------------------------------------------------------
+
+/** How far ahead My Dashboard reminds the Payment Approver of a month falling due. */
+export const REMIND_DAYS = 7;
+/** How far ahead a PDC with no cheque number yet is flagged "write the cheque". */
+export const WRITE_AHEAD_DAYS = 30;
+
+export interface InstallmentTask {
+  key: string;
+  planId: string;
+  title: string; // "ACME Machinery · Installment 3 of 12"
+  action: string;
+  amount: number;
+  dueYMD: string;
+  createdAt: string; // the plan's set-up time
+  kind: "write_cheque" | "cheque_due" | "request_cash" | "overdue";
+}
+
+/**
+ * My Dashboard tasks for the Payment Approver and the admin — the owner's
+ * reminders:
+ *  - a PDC with **no cheque number** within WRITE_AHEAD_DAYS (or past due) — write it;
+ *  - a month falling due within REMIND_DAYS — a cheque to watch clear, or the
+ *    cash to request;
+ *  - anything past due and unpaid — overdue.
+ * A cash month whose Cash Request is on its way is left out: that request already
+ * puts its own task in front of whoever must act on it.
+ */
+export function installmentTasks(plans: InstallmentPlan[], todayYMD: string, cashStatus: (id: string) => string | null): InstallmentTask[] {
+  const out: InstallmentTask[] = [];
+  for (const p of plans) {
+    if (p.cancelled) continue;
+    for (const m of p.months) {
+      const st = monthState(m, todayYMD, m.cashRequestId ? cashLinkOf(cashStatus(m.cashRequestId)) : null);
+      if (st === "paid" || st === "cash_requested") continue;
+      const days = daysBetween(todayYMD, m.dueYMD);
+      const base = { planId: p.id, createdAt: p.createdBy.at, title: `${p.supplier} · Installment ${m.n} of ${p.months.length}`, amount: monthDue(m), dueYMD: m.dueYMD };
+      const noCheque = m.mode === "pdc" && !m.checkNo.trim();
+      if (noCheque && days <= WRITE_AHEAD_DAYS) {
+        out.push({ ...base, key: `inst-write:${p.id}:${m.n}`, kind: "write_cheque", action: days < 0 ? "Overdue — no cheque written yet" : `Write the cheque — due ${m.dueYMD}` });
+        continue;
+      }
+      if (days < 0) {
+        out.push({ ...base, key: `inst-overdue:${p.id}:${m.n}`, kind: "overdue", action: m.mode === "pdc" ? `Cheque #${m.checkNo} not cleared — record it, or move the date` : "Overdue — request the cash" });
+      } else if (days <= REMIND_DAYS) {
+        out.push(m.mode === "pdc"
+          ? { ...base, key: `inst-due:${p.id}:${m.n}`, kind: "cheque_due", action: `Cheque #${m.checkNo} clears ${days === 0 ? "today" : m.dueYMD} — fund the account` }
+          : { ...base, key: `inst-cash:${p.id}:${m.n}`, kind: "request_cash", action: `Request the cash — due ${days === 0 ? "today" : m.dueYMD}` });
+      }
+    }
+  }
+  return out.sort((a, b) => a.dueYMD.localeCompare(b.dueYMD));
+}
+
+/** The Management Dashboard tile: unpaid this calendar month (overdue included). */
+export function installmentsDueThisMonth(plans: InstallmentPlan[], todayYMD: string, cashStatus: (id: string) => string | null): {
+  amount: number; count: number; overdue: number; overdueAmount: number; nextYMD: string | null;
+} {
+  const monthEnd = `${todayYMD.slice(0, 7)}-31`;
+  let amount = 0, count = 0, overdue = 0, overdueAmount = 0;
+  let nextYMD: string | null = null;
+  for (const p of plans) {
+    if (p.cancelled) continue;
+    for (const m of p.months) {
+      const st = monthState(m, todayYMD, m.cashRequestId ? cashLinkOf(cashStatus(m.cashRequestId)) : null);
+      if (st === "paid") continue;
+      if (st === "overdue") { overdue++; overdueAmount += monthDue(m); }
+      if (m.dueYMD <= monthEnd) { amount += monthDue(m); count++; }
+      if (m.dueYMD >= todayYMD && (!nextYMD || m.dueYMD < nextYMD)) nextYMD = m.dueYMD;
+    }
+  }
+  return { amount: round2(amount), count, overdue, overdueAmount: round2(overdueAmount), nextYMD };
+}
+
+// --- The supplier ledger (export) -------------------------------------------------------
+
+export interface LedgerRow {
+  supplier: string;
+  description: string;
+  poNumber: string;
+  line: string; // "Down payment" | "3 of 12"
+  dueYMD: string;
+  paidBy: string; // "PDC · BDO #0000486718" | "Cash · CR 0000001"
+  amount: number;
+  extra: number;
+  extraNote: string;
+  status: string;
+  paidOn: string; // cleared / released date when known
+  paid: number;
+  remarks: string;
+}
+
+/** Every line of a plan as the ledger lists it — the down payment first, then each month. */
+export function ledgerRows(p: InstallmentPlan, todayYMD: string, cash: (id: string) => { status: string | null; releasedYMD: string | null }): LedgerRow[] {
+  const head = { supplier: p.supplier, description: p.description, poNumber: p.po?.poNumber ?? "" };
+  const rows: LedgerRow[] = [];
+  if (p.downPayment > 0) {
+    rows.push({ ...head, line: "Down payment", dueYMD: p.downPaymentYMD ?? "", paidBy: "", amount: p.downPayment, extra: 0, extraNote: "", status: "Paid", paidOn: p.downPaymentYMD ?? "", paid: p.downPayment, remarks: "" });
+  }
+  for (const m of p.months) {
+    const c = m.cashRequestId ? cash(m.cashRequestId) : { status: null, releasedYMD: null };
+    const st = monthState(m, todayYMD, m.cashRequestId ? cashLinkOf(c.status) : null);
+    const paid = st === "paid";
+    rows.push({
+      ...head,
+      line: `${m.n} of ${p.months.length}`,
+      dueYMD: m.dueYMD,
+      paidBy: m.mode === "pdc" ? `PDC${m.bank ? ` · ${m.bank}` : ""}${m.checkNo ? ` #${m.checkNo}` : ""}` : `Cash${m.cashRequestNumber ? ` · CR ${m.cashRequestNumber}` : ""}`,
+      amount: m.amount,
+      extra: m.extra,
+      extraNote: m.extraNote,
+      status: p.cancelled && !paid ? "Cancelled" : MONTH_STATE_LABEL[st],
+      paidOn: m.cleared?.on ?? (paid ? c.releasedYMD ?? "" : ""),
+      paid: paid ? monthDue(m) : 0,
+      remarks: m.moves.map((x) => `Moved ${x.from} to ${x.to}: ${x.reason}`).join("; "),
+    });
+  }
+  return rows;
+}
+
+/** Download the ledger: the Payment Approver and the admin (as the check register). */
+export const canDownloadInstallments = canKeepInstallments;
+
+export const LEDGER_HEADERS = ["Installment", "Due date", "Paid by", "Amount", "Extra", "Extra for", "Total due", "Status", "Paid on", "Paid", "Remarks"] as const;
+
+/** One ledger row as the export columns read, matching LEDGER_HEADERS. */
+export function ledgerCells(r: LedgerRow): (string | number)[] {
+  return [r.line, r.dueYMD, r.paidBy, r.amount, r.extra || "", r.extraNote, round2(r.amount + r.extra), r.status, r.paidOn, r.paid, r.remarks];
+}
+
+/** The file name for a ledger download. */
+export function ledgerFileName(supplier: string | null, todayYMD: string, ext: "xlsx" | "pdf"): string {
+  const who = supplier ? supplier.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) : "All-suppliers";
+  return `Installments-${who}-${todayYMD}.${ext}`;
 }

@@ -1,3 +1,30 @@
+## 2026-12-15 · Supplier installments: reminders, the ledger download, cheque photos
+
+The owner said "add this feature" to the follow-ups offered with the installment plans: reminders (a My
+Dashboard task before each month is due, an alert for cheques not yet written, a "Due this month" tile)
+and the ledger export plus cheque photos for installment PDCs.
+
+- **My Dashboard** (Payment Approver and admin): `installmentTasks` (lib/installments — tested) —
+  *Write the cheque* for a PDC with no number due within 30 days (or past due); *Cheque #… clears — fund
+  the account* within 7 days; *Request the cash* for a cash month within 7 days; *Overdue* for anything
+  past due and unpaid. A cash month whose Cash Request is on its way is left to that request's own task.
+- **Management Dashboard**: an **Installments due (mo.)** tile — unpaid this calendar month, overdue
+  included (`installmentsDueThisMonth`), red when anything is overdue. Shown once any plan exists.
+- **Ledger download** (Payment Approver and admin, as the check register — Accounting gets 403): Excel and
+  PDF of one supplier's plans (`?supplier=`) or all, from the page header and each plan card — the down
+  payment then every month: due date, how paid (bank / cheque no. or Cash Request no.), amount, extra and
+  what for, status, paid on (cleared date or cash released date), paid, moves; per-plan totals and balance.
+- **Cheque photos**: `/api/installment-uploads` (upload: Payment Approver / admin; view: also Accounting),
+  **Attach / Replace / Remove** on each PDC month, and **Upload cheque photos** to attach a stack at once —
+  in file-name order to the PDC months still without one. **View cheque** on the schedule and in Check
+  Monitoring's Installment cheques section.
+- Page refreshes watch only the plan rows (`installmentPlans` change counter), not the whole settings table.
+
+Verified on the role harness: a 3-month PDC plan due in 3 days with no cheque numbers → My Dashboard
+*Write the cheque — due 2026-12-18*; Management tile ₱30,000 · 1 payment this month; three photos uploaded
+at once landed on months 1–3 (storage stubbed — the harness has none); Excel (all suppliers) and PDF
+(ACME) downloaded for the Payment Approver, 403 for Accounting; Accounting's photo upload refused.
+
 ## 2026-12-15 · Supplier installments — monthly amortization by PDC or cash, with Check Monitoring
 
 The owner: *"I pay monthly amortization or monthly installment to supplier for the products I purchase. I
