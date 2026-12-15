@@ -1,3 +1,23 @@
+## 2026-12-15 · Installments: mark past cash months paid
+
+The owner: *"add the option to mark past cash months paid"* — for amortizations already underway when
+entered, whose earlier cash months were paid before there was a Cash Request to raise.
+
+- A cash month can carry `paidManually` (date, who, note) and then counts as **paid** like a released Cash
+  Request (lib/installments — tested): in the plan's totals, the reminders, the Management tile and the
+  ledger ("Cash · recorded paid", with the note in Remarks).
+- **Mark past cash months paid (n)** on the plan: every cash month already due with no payment and no Cash
+  Request on its way, each recorded on its own due date, with a note (default "Paid before the plan was
+  entered"). **Mark paid** on a single cash month asks the date (not in the future) and a note; **Undo
+  paid** reverses it. Payment Approver and admin, logged in the plan's history (`markCashMonthsPaid`,
+  `unmarkCashMonthPaid`).
+- Guards: not for a month whose Cash Request is on its way or already paid; a month recorded paid can't be
+  edited or sent to a Cash Request until the record is undone.
+
+Verified on the role harness: a 6-month cash plan from Sep 20 → **Mark past cash months paid (3)** recorded
+Sep / Oct / Nov on their due dates; **Mark paid** on Dec (paid Dec 10); balance ₱20,000, 4 of 6 paid;
+**Undo paid** on Dec → ₱30,000; the Excel ledger shows "Cash · recorded paid" with the note.
+
 ## 2026-12-15 · Supplier installments: reminders, the ledger download, cheque photos
 
 The owner said "add this feature" to the follow-ups offered with the installment plans: reminders (a My

@@ -43,6 +43,12 @@ export interface InstallmentMonth {
   cashRequestNumber: string | null;
   // A photo of the cheque, as the POs' cheques have (`/api/installment-uploads`).
   photo: { path: string; name: string; uploadedAt: string; byName: string } | null;
+  /**
+   * A cash month recorded paid by hand — the owner's *"add the option to mark past
+   * cash months paid"*, for months paid before the plan was entered (so no Cash
+   * Request exists for them). Counts as paid like a released Cash Request.
+   */
+  paidManually: (Stamp & { on: string; note: string }) | null;
 }
 
 export interface InstallmentPlan {
@@ -122,6 +128,7 @@ export function buildSchedule(input: {
     cashRequestId: null,
     cashRequestNumber: null,
     photo: null,
+    paidManually: null,
   }));
 }
 
@@ -155,6 +162,10 @@ export function coercePlan(v: unknown): InstallmentPlan | null {
               : [],
             cashRequestId: str(m.cashRequestId) || null,
             cashRequestNumber: str(m.cashRequestNumber) || null,
+            paidManually: (() => {
+              const pm = m.paidManually as Record<string, unknown> | null;
+              return pm && typeof pm === "object" && str(pm.on) ? { on: str(pm.on), byName: str(pm.byName), at: str(pm.at), note: str(pm.note) } : null;
+            })(),
             photo: (() => {
               const ph = m.photo as Record<string, unknown> | null;
               return ph && typeof ph === "object" && str(ph.path) ? { path: str(ph.path), name: str(ph.name), uploadedAt: str(ph.uploadedAt), byName: str(ph.byName) } : null;
@@ -225,7 +236,7 @@ export function daysBetween(fromYMD: string, toYMD: string): number {
  */
 export function monthState(m: InstallmentMonth, todayYMD: string, cash: CashLink | null): MonthState {
   if (m.mode === "pdc" && m.cleared) return "paid";
-  if (m.mode === "cash" && cash === "paid") return "paid";
+  if (m.mode === "cash" && (cash === "paid" || m.paidManually)) return "paid";
   if (m.mode === "cash" && cash === "requested") return "cash_requested";
   const days = daysBetween(todayYMD, m.dueYMD);
   if (days < 0) return "overdue";
@@ -448,14 +459,19 @@ export function ledgerRows(p: InstallmentPlan, todayYMD: string, cash: (id: stri
       ...head,
       line: `${m.n} of ${p.months.length}`,
       dueYMD: m.dueYMD,
-      paidBy: m.mode === "pdc" ? `PDC${m.bank ? ` · ${m.bank}` : ""}${m.checkNo ? ` #${m.checkNo}` : ""}` : `Cash${m.cashRequestNumber ? ` · CR ${m.cashRequestNumber}` : ""}`,
+      paidBy: m.mode === "pdc"
+        ? `PDC${m.bank ? ` · ${m.bank}` : ""}${m.checkNo ? ` #${m.checkNo}` : ""}`
+        : m.paidManually ? "Cash · recorded paid" : `Cash${m.cashRequestNumber ? ` · CR ${m.cashRequestNumber}` : ""}`,
       amount: m.amount,
       extra: m.extra,
       extraNote: m.extraNote,
       status: p.cancelled && !paid ? "Cancelled" : MONTH_STATE_LABEL[st],
-      paidOn: m.cleared?.on ?? (paid ? c.releasedYMD ?? "" : ""),
+      paidOn: m.cleared?.on ?? m.paidManually?.on ?? (paid ? c.releasedYMD ?? "" : ""),
       paid: paid ? monthDue(m) : 0,
-      remarks: m.moves.map((x) => `Moved ${x.from} to ${x.to}: ${x.reason}`).join("; "),
+      remarks: [
+        ...m.moves.map((x) => `Moved ${x.from} to ${x.to}: ${x.reason}`),
+        ...(m.paidManually ? [`Recorded paid by ${m.paidManually.byName}${m.paidManually.note ? `: ${m.paidManually.note}` : ""}`] : []),
+      ].join("; "),
     });
   }
   return rows;
@@ -475,4 +491,18 @@ export function ledgerCells(r: LedgerRow): (string | number)[] {
 export function ledgerFileName(supplier: string | null, todayYMD: string, ext: "xlsx" | "pdf"): string {
   const who = supplier ? supplier.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) : "All-suppliers";
   return `Installments-${who}-${todayYMD}.${ext}`;
+}
+
+/**
+ * The cash months that can be recorded paid by hand: cash, not paid, no Cash
+ * Request on its way. `pastOnly` narrows to those already due (the bulk
+ * "mark past cash months paid").
+ */
+export function markableCashMonths(p: InstallmentPlan, todayYMD: string, cashStatus: (id: string) => string | null, pastOnly: boolean): InstallmentMonth[] {
+  return p.months.filter((m) => {
+    if (m.mode !== "cash") return false;
+    const st = monthState(m, todayYMD, m.cashRequestId ? cashLinkOf(cashStatus(m.cashRequestId)) : null);
+    if (st === "paid" || st === "cash_requested") return false;
+    return !pastOnly || m.dueYMD <= todayYMD;
+  });
 }

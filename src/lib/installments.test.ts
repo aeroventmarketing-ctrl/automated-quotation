@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  addMonthsYMD, buildSchedule, installmentChequeRows, installmentChequeTotals, installmentTasks, installmentsDueThisMonth, ledgerRows, canKeepInstallments, canSeeInstallments, cashLinkOf, coercePlan, monthState, nextCheckNo, planSummary,
+  addMonthsYMD, buildSchedule, installmentChequeRows, installmentChequeTotals, installmentTasks, installmentsDueThisMonth, ledgerRows, markableCashMonths, canKeepInstallments, canSeeInstallments, cashLinkOf, coercePlan, monthState, nextCheckNo, planSummary,
   type InstallmentMonth, type InstallmentPlan,
 } from "./installments";
 
@@ -46,7 +46,7 @@ describe("the schedule", () => {
 
 const month = (o: Partial<InstallmentMonth> = {}): InstallmentMonth => ({
   n: 1, dueYMD: "2027-01-15", amount: 10000, extra: 0, extraNote: "", mode: "pdc", bank: "BDO", checkNo: "001",
-  cleared: null, moves: [], cashRequestId: null, cashRequestNumber: null, photo: null, ...o,
+  cleared: null, moves: [], cashRequestId: null, cashRequestNumber: null, photo: null, paidManually: null, ...o,
 });
 
 describe("a month's state", () => {
@@ -179,5 +179,28 @@ describe("the ledger", () => {
       ["1 of 2", "PDC · BDO #7", "Paid", "2027-01-16", 10000, ""],
       ["2 of 2", "PDC · BDO #8", "Scheduled", "", 0, "Moved 2027-02-15 to 2027-02-25: Insufficient funds"],
     ]);
+  });
+});
+
+describe("cash months recorded paid by hand", () => {
+  const mk = (): InstallmentPlan => {
+    const r = buildSchedule({ total: 30000, downPayment: 0, months: 3, firstDueYMD: "2026-10-10", mode: "cash" });
+    if (typeof r === "string") throw new Error(r);
+    return { id: "c", supplier: "Metro", description: "", po: null, total: 30000, downPayment: 0, downPaymentYMD: null, months: r, createdBy: { byName: "", at: "" }, cancelled: null, history: [] };
+  };
+  it("count as paid, show in the ledger, and leave the balance", () => {
+    const p = mk();
+    p.months[0].paidManually = { on: "2026-10-10", byName: "Rey Gil", at: "", note: "Paid before the plan was entered" };
+    expect(monthState(p.months[0], "2026-12-15", null)).toBe("paid");
+    expect(planSummary(p, "2026-12-15", () => null)).toMatchObject({ paid: 10000, balance: 20000, monthsPaid: 1 });
+    const row = ledgerRows(p, "2026-12-15", () => ({ status: null, releasedYMD: null }))[0];
+    expect([row.paidBy, row.paidOn, row.paid, row.remarks]).toEqual(["Cash · recorded paid", "2026-10-10", 10000, "Recorded paid by Rey Gil: Paid before the plan was entered"]);
+  });
+  it("only unpaid cash months with no Cash Request on its way can be marked; past ones for the bulk", () => {
+    const p = mk();
+    p.months[1].cashRequestId = "cr";
+    const st = (id: string) => (id === "cr" ? "VOUCHER_READY" : null);
+    expect(markableCashMonths(p, "2026-11-15", st, true).map((m) => m.n)).toEqual([1]);
+    expect(markableCashMonths(p, "2026-11-15", st, false).map((m) => m.n)).toEqual([1, 3]);
   });
 });

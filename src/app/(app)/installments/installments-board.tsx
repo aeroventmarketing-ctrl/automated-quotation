@@ -10,7 +10,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { buildSchedule, MAX_MONTHS, MIN_MONTHS, MONTH_STATE_LABEL, type InstallmentMonth, type InstallmentPlan, type MonthState, type PayMode, type PlanSummary } from "@/lib/installments";
 import { uploadDocument } from "@/lib/client-upload";
 import {
-  attachInstallmentPhotos, removeInstallmentPhoto, cancelInstallmentPlan, clearInstallmentCheque, createInstallmentPlan, deleteInstallmentPlan, moveInstallmentCheque,
+  attachInstallmentPhotos, removeInstallmentPhoto, markCashMonthsPaid, unmarkCashMonthPaid, cancelInstallmentPlan, clearInstallmentCheque, createInstallmentPlan, deleteInstallmentPlan, moveInstallmentCheque,
   requestInstallmentCash, setChequeRun, unclearInstallmentCheque, updateInstallmentMonth,
 } from "./actions";
 
@@ -329,6 +329,22 @@ function PlanCard({ p, canKeep, admin, todayYMD, startOpen }: { p: PlanView; can
               {live && p.months.some((m) => m.mode === "pdc" && !m.cleared) && (
                 <button type="button" onClick={() => setRunOpen((o) => !o)} className="rounded border px-2 py-0.5 font-medium hover:bg-accent">Number cheques</button>
               )}
+              {(() => {
+                // Past cash months still open (no Cash Request on its way) — paid before the plan was entered.
+                const past = p.months.filter((m) => m.mode === "cash" && m.dueYMD <= todayYMD && m.state !== "paid" && m.state !== "cash_requested");
+                if (!live || past.length === 0) return null;
+                return (
+                  <button type="button" disabled={busy} className="rounded border px-2 py-0.5 font-medium hover:bg-accent"
+                    onClick={() => {
+                      if (!window.confirm(`Record months ${past.map((m) => m.n).join(", ")} as paid in cash, each on its due date (${past.map((m) => day(m.dueYMD)).join(", ")})?`)) return;
+                      const note = window.prompt("Note (optional) — e.g. Paid before the plan was entered", "Paid before the plan was entered");
+                      if (note === null) return;
+                      act(() => markCashMonthsPaid(p.id, past.map((m) => ({ n: m.n, onYMD: m.dueYMD })), note));
+                    }}>
+                    Mark past cash months paid ({past.length})
+                  </button>
+                );
+              })()}
               {live && p.months.some((m) => m.mode === "pdc" && !m.cleared && !m.photo) && (
                 <label className={`cursor-pointer rounded border px-2 py-0.5 font-medium hover:bg-accent ${busy ? "pointer-events-none opacity-50" : ""}`}>
                   {busy ? "Uploading…" : "Upload cheque photos"}
@@ -514,6 +530,7 @@ function MonthRow({ planId, m, total, live, todayYMD }: { planId: string; m: Mon
       <td className="py-1.5 pr-2">
         <span className={`inline-block rounded-full border px-2 py-0.5 text-[11px] font-semibold ${STATE_TONE[m.state]}`}>{MONTH_STATE_LABEL[m.state]}</span>
         {m.cleared && <div className="text-[11px] text-muted-foreground">cleared {day(m.cleared.on)} · {m.cleared.byName}</div>}
+        {m.paidManually && <div className="text-[11px] text-muted-foreground">paid {day(m.paidManually.on)} · recorded by {m.paidManually.byName}{m.paidManually.note ? ` — ${m.paidManually.note}` : ""}</div>}
         {m.mode === "cash" && m.cashStatus && m.state !== "paid" && m.state !== "cash_requested" && (
           <div className="text-[11px] text-muted-foreground">CR {m.cashRequestNumber} {m.cashStatus === "REJECTED" ? "rejected" : "cancelled"} — request again</div>
         )}
@@ -548,6 +565,24 @@ function MonthRow({ planId, m, total, live, todayYMD }: { planId: string; m: Mon
               <Button size="sm" className="h-7 text-xs" disabled={busy}
                 onClick={() => { if (window.confirm(`Raise a Cash Request for ${peso(m.due)} (installment ${m.n} of ${total})?`)) act(() => requestInstallmentCash(planId, m.n)); }}>
                 Request cash
+              </Button>
+            )}
+            {m.mode === "cash" && m.state !== "paid" && m.state !== "cash_requested" && (
+              <Button size="sm" variant="outline" className="h-7 text-xs" disabled={busy}
+                onClick={() => {
+                  const on = window.prompt("Paid on (YYYY-MM-DD) — for a payment made without a Cash Request:", m.dueYMD <= todayYMD ? m.dueYMD : todayYMD);
+                  if (!on) return;
+                  const note = window.prompt("Note (optional)", "");
+                  if (note === null) return;
+                  act(() => markCashMonthsPaid(planId, [{ n: m.n, onYMD: on.trim() }], note));
+                }}>
+                Mark paid
+              </Button>
+            )}
+            {m.paidManually && (
+              <Button size="sm" variant="ghost" className="h-7 text-xs" disabled={busy}
+                onClick={() => { if (window.confirm(`Undo the cash payment recorded for month ${m.n}?`)) act(() => unmarkCashMonthPaid(planId, m.n)); }}>
+                Undo paid
               </Button>
             )}
             {!locked && !m.cleared && (
