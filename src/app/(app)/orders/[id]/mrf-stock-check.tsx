@@ -56,6 +56,7 @@ export function MrfStockCheck({
   lines,
   stockItems,
   canIssue,
+  disabledReason,
 }: {
   orderId: string;
   requestId: string;
@@ -64,6 +65,12 @@ export function MrfStockCheck({
   lines: MrfLine[];
   stockItems: StockOpt[];
   canIssue: boolean;
+  /**
+   * Greyed out, with this as its tooltip — the owner: a rejected materials
+   * request, or one the requestor has received & confirmed, has nothing left to
+   * check stock for. Display only.
+   */
+  disabledReason?: string | null;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -149,12 +156,14 @@ export function MrfStockCheck({
 
   const term = q.trim();
 
-  if (!open) {
+  if (!open || disabledReason) {
     return (
       <button
         type="button"
+        disabled={!!disabledReason}
+        title={disabledReason ?? undefined}
         onClick={() => setOpen(true)}
-        className="mt-2 inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-accent"
+        className="mt-2 inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
       >
         <PackageSearch className="h-3.5 w-3.5" /> Check stock availability{canIssue && pending.length > 0 ? " & issue" : ""}
       </button>
