@@ -1,3 +1,28 @@
+## 2026-12-15 · Cash requests: edit all details, with an edit history
+
+The owner: *"Add an option to edit all details in pending and approved cash requests, put history of edit,
+available for admin, payment approver and accounting role. Once in budgeted only admin and payment
+approver can edit all details."* Clarified: the details are **purpose, type, department, amount, breakdown
+lines and note**; an edit after the voucher was prepared **keeps the status and flags a reprint**; the
+history is open to **everyone who sees the request**; Rejected / Cancelled / Completed stay **admin only**.
+
+- `lib/cash-request-edit` (tested — a grid of every status × role): `canEditCashDetails`, the history
+  record (`diffCashDetails` — only what changed, in display form), and `voucherNeedsReprint` (an edit to
+  what the voucher prints — amount, breakdown, or the purpose standing as its line — after the voucher was
+  prepared and last printed). Stored per request in AppSetting `cash-request-edits:<id>`, no new column.
+- `editCashRequest` replaces the admin-only edit: role-gated by tab, a readable refusal, guarded on the
+  row as read (two editors can't overwrite each other), history + Activity log. `markCashVoucherPrinted`
+  runs when the voucher prints (its button or the browser's print) and clears the reprint flag.
+- Cash Requests list: **Edit details** (type, department, breakdown lines with add / remove, amount —
+  blank follows the breakdown — and note); **Edit history (n)** on the card; a **"Details edited — reprint
+  the voucher"** tag beside Print voucher. Delete stays admin-only.
+
+Verified on the role harness: Accounting edits Pending and Approved but not Budgeted; the Payment Approver
+edits all three; Sales edits none but reads the history. Accounting changed a voucher-ready request's
+breakdown (₱2,000 → ₱2,500): still "Voucher ready — awaiting approver", the history shows Amount and
+Breakdown from → to, and the reprint tag shows until the voucher is printed. The Payment Approver changed a
+Budgeted request's purpose and department, recorded in its history.
+
 ## 2026-12-14 · Material utilization % on every order
 
 The owner, on order 4378F (NEO EASTAR, not ticked Contracting): *"percent utilization not showing."* It

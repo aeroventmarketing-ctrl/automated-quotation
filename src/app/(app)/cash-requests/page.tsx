@@ -6,6 +6,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { requestorDeptKey, requisitionDeptLabel, PRODUCTION_DEPTS, REQUISITION_DEPTS } from "@/lib/order-workflow";
 import { buildCashRequestRow, type CashRequestLike } from "@/lib/cash-request-row";
 import type { CashActor } from "@/lib/cash-request";
+import { CASH_EDIT_KEY_PREFIX, coerceCashEditRecord, type CashEditRecord } from "@/lib/cash-request-edit";
 import { CashRequestForm } from "./cash-request-form";
 import { CashRequestList } from "./cash-request-list";
 import { COMPLETED_PAGE, wantsAllCompleted } from "@/lib/completed-page";
@@ -51,7 +52,7 @@ export default async function CashRequestsPage({ searchParams }: { searchParams?
     // whole of the completed bucket (`cashBucket`), so this split is exactly the
     // one the list makes below, made in SQL instead.
     const scope = finance ? {} : { requestedById: viewer.id };
-    const [live, settled, settledTotal, allUsers] = await Promise.all([
+    const [live, settled, settledTotal, allUsers, editRows] = await Promise.all([
       prisma.cashRequest.findMany({
         where: { ...scope, status: { not: "SETTLED" } },
         orderBy: { createdAt: "desc" },
@@ -64,7 +65,10 @@ export default async function CashRequestsPage({ searchParams }: { searchParams?
       }),
       prisma.cashRequest.count({ where: { ...scope, status: "SETTLED" } }),
       prisma.user.findMany({ select: { id: true, name: true } }),
+      // Edit histories (lib/cash-request-edit) — one row per request ever edited.
+      prisma.appSetting.findMany({ where: { key: { startsWith: CASH_EDIT_KEY_PREFIX } }, select: { key: true, value: true } }),
     ]);
+    const edits = new Map<string, CashEditRecord>(editRows.map((e) => [e.key.slice(CASH_EDIT_KEY_PREFIX.length), coerceCashEditRecord(e.value)]));
     completedTotal = settledTotal;
     const requests = [...live, ...settled];
     allUsers.forEach((u) => userName.set(u.id, u.name));
@@ -74,6 +78,7 @@ export default async function CashRequestsPage({ searchParams }: { searchParams?
         viewerId: viewer.id,
         hasRole: (role) => has(role),
         namesForActor,
+        editRecord: edits.get(r.id) ?? null,
       }),
     );
   } catch {

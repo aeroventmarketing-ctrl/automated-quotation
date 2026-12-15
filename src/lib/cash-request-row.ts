@@ -21,6 +21,7 @@ import {
   type CashRequestLine,
 } from "@/lib/cash-request";
 import type { ReconcileStatus } from "@/lib/purchase-reconcile";
+import { canEditCashDetails, voucherNeedsReprint, CASH_EDIT_FIELD_LABEL, type CashEditRecord } from "@/lib/cash-request-edit";
 import { requisitionDeptLabel } from "@/lib/order-workflow";
 import { workflowRoleLabel } from "@/lib/workflow-roles";
 import { round2 } from "@/lib/quote";
@@ -94,6 +95,14 @@ export interface CashRequestRow {
   canOverride: boolean; // admin escape hatch — roll the chain back
   admin: boolean; // viewer is an admin (delete/modify of uploads is admin-only)
   priorStatuses: { key: string; label: string }[];
+  // Editing the details (lib/cash-request-edit): who may, the raw keys the form
+  // starts from, the history everyone who sees the request may read, and whether
+  // the printed voucher is out of date.
+  canEdit: boolean;
+  categoryKey: string;
+  deptKey: string | null;
+  editHistory: { at: string; byName: string; byRole: string; changes: { label: string; from: string; to: string }[] }[];
+  needsReprint: boolean;
 }
 
 /** The CashRequest fields the builder reads (subset of the Prisma row). */
@@ -169,6 +178,7 @@ export function buildCashRequestRow(
     viewerId: string;
     hasRole: (role: "accounting" | "payment_approver") => boolean;
     namesForActor: (actor: CashActor) => string[];
+    editRecord?: CashEditRecord | null;
   },
 ): CashRequestRow {
   const status = pr.status as CashRequestStatus;
@@ -260,6 +270,16 @@ export function buildCashRequestRow(
     canEscalateLiquidation: ctx.admin || isRequestor || ctx.hasRole("accounting"),
     canApproveLiquidation: ctx.admin || ctx.hasRole("payment_approver"),
     canOverride: ctx.admin,
+    canEdit: canEditCashDetails({ admin: ctx.admin, paymentApprover: ctx.hasRole("payment_approver"), accounting: ctx.hasRole("accounting") }, status),
+    categoryKey: pr.category,
+    deptKey: pr.dept,
+    editHistory: (ctx.editRecord?.history ?? []).map((e) => ({
+      at: formatDateTime(new Date(e.at)),
+      byName: e.byName,
+      byRole: e.byRole,
+      changes: e.changes.map((c) => ({ label: CASH_EDIT_FIELD_LABEL[c.field], from: c.from, to: c.to })),
+    })).reverse(),
+    needsReprint: ctx.editRecord ? voucherNeedsReprint(ctx.editRecord, pr.voucherAt, status) : false,
     priorStatuses: ctx.admin ? priorCashStatuses(status).map((s) => ({ key: s, label: CASH_STATUS_LABEL[s] })) : [],
   };
 }
