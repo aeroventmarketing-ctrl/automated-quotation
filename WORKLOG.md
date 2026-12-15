@@ -1,3 +1,37 @@
+## 2026-12-15 · Supplier installments — monthly amortization by PDC or cash, with Check Monitoring
+
+The owner: *"I pay monthly amortization or monthly installment to supplier for the products I purchase. I
+issue PDC or pay cash monthly. I would like to monitor those payment including those in Check Monitoring."*
+Answers: a plan may have **no PO** (machine / vehicle bought outside the system); the **Payment Approver and
+the admin** set up plans and record payments; PDCs are handed over **all at once, 3 to 60 months**; an
+**extra charge** (interest, late fee) per month when needed; **cash months go through a Cash Request**.
+
+- `lib/installments` (tested): the schedule (balance after the down payment split monthly, last month takes
+  the centavos, same day each month clamped to short months, a cheque-number run keeping leading zeros),
+  each month's state (cheque paid only when a person records it cleared; cash paid once its Cash Request
+  releases the cash; PDC without a number = "to issue"; overdue / due / soon / scheduled), the plan totals,
+  who keeps / sees, and the register rows + totals for Check Monitoring.
+- Storage: one AppSetting row per plan, `installment-plan:<id>` (no migration); saves are guarded on the
+  version read. `nextCashNumber` moved to `lib/cash-number` so a cash month's Cash Request takes the next
+  voucher number like any other.
+- **Installments** page (new, side menu — admin, Payment Approver; Accounting read-only): totals (active,
+  balance, due in 30 days, overdue); Active / Fully paid / Cancelled; set-up form (supplier, what was
+  bought, optional PO, total, down payment, months, first due date, PDC with bank + first cheque no., or
+  cash) with a live preview; each plan's schedule with **Cleared / Undo**, **Move date** (bounced /
+  insufficient funds, with the reason), **Edit** (date, amount, extra + what for, PDC ↔ cash, bank, cheque
+  no.), **Request cash**, **Number cheques** (a run from any month), history, **Cancel plan**, Delete (admin).
+- **Check Monitoring**: an **Installment cheques** section under the PO register (overdue + next 60 days,
+  the rest counted), and the cash position now includes the **issued** installment cheques — in Total
+  Payables, and in First Priority when due or overdue. A month whose cheque isn't written yet counts in
+  neither. The page's refresh watches the plans too (`checks` / new `installments` change scopes).
+
+Verified on the role harness: the Payment Approver set up a ₱130,000 plan (₱10,000 down, 12 × ₱10,000 PDC,
+BDO 0000486718–…729) and a ₱30,000 3-month cash plan; cleared month 1, moved month 2 (insufficient
+funds), added a ₱500 late fee to month 3 → balance ₱110,500; Request cash raised Cash Request 0000001
+(Pending approval), and once its cash was released the month read Paid. Check Monitoring lists the 11
+open cheques and counts ₱110,500 in the cash position. Accounting sees the page without the set-up or
+action buttons; Sales has no access. Role harness table unchanged elsewhere.
+
 ## 2026-12-15 · Cash requests: edit all details, with an edit history
 
 The owner: *"Add an option to edit all details in pending and approved cash requests, put history of edit,

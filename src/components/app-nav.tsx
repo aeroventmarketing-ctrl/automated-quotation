@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
-import { LayoutDashboard, Inbox, FileText, BellRing, ClipboardList, Boxes, Package, ClipboardCheck, ShoppingCart, Wallet, Percent, Gauge, Wrench, Settings, LogOut, UserCog, CalendarDays, CalendarClock, ListChecks, Store, Megaphone, MailQuestion } from "lucide-react";
+import { LayoutDashboard, Inbox, FileText, BellRing, ClipboardList, Boxes, Package, ClipboardCheck, ShoppingCart, Wallet, Percent, Gauge, Wrench, Settings, LogOut, UserCog, CalendarDays, CalendarClock, CalendarRange, ListChecks, Store, Megaphone, MailQuestion } from "lucide-react";
 import type { Role } from "@prisma/client";
 import { DASHBOARD_CONSOLIDATED_ROLES } from "@/lib/dashboard-consolidation";
 
@@ -46,6 +46,9 @@ export const NAV = [
   // Check monitoring is a finance screen: admin by base role, plus the two
   // workflow roles that handle checks (see the `show` overrides below).
   { href: "/checks", label: "Check Monitoring", icon: CalendarClock, roles: ["ADMIN"] },
+  // Supplier installment plans (lib/installments): the Payment Approver keeps them,
+  // Accounting can look — see the `show` overrides below.
+  { href: "/installments", label: "Installments", icon: CalendarRange, roles: ["ADMIN"] },
   { href: "/tools", label: "HVAC Tools", icon: Wrench, roles: ["SALES", "ENGINEER", "ADMIN"] },
   { href: "/admin", label: "Admin", icon: Settings, roles: ["ADMIN"] },
 ] as const;
@@ -84,7 +87,7 @@ export const NAV_OVERRIDES: Record<string, { hide?: string[]; show?: string[] }>
   // Accounting sees Inventory (read-only, like the Plant Manager) and the Sales
   // Dashboard; Products stays hidden. Keeps Commissions (payouts). Also sees the
   // check clearing schedule — they attach and read the checks.
-  accounting: { hide: ["/products"], show: ["/requisitions", "/dashboard", "/checks"] },
+  accounting: { hide: ["/products"], show: ["/requisitions", "/dashboard", "/checks", "/installments"] },
   // Consolidated-dashboard roles (except Accounting): hide the standalone Sales
   // Dashboard and the Commissions tab — sales-rep payout data none of them need
   // (only Accounting, who pays them, and Sales / Engineer / Admin keep it). Also
@@ -109,7 +112,7 @@ export const NAV_OVERRIDES: Record<string, { hide?: string[]; show?: string[] }>
   // The Payment Approver attaches and reads checks too, so they see the clearing
   // schedule. Only an admin can clear one or move its date — the page enforces
   // that itself, so this `show` grants sight, not power.
-  payment_approver: { show: ["/checks"] },
+  payment_approver: { show: ["/checks", "/installments"] },
 };
 
 /** The nav items visible to a user given their base role + workflow roles. */
