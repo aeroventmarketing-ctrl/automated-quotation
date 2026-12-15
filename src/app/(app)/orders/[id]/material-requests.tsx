@@ -426,6 +426,9 @@ export function MaterialRequests({
                   lines={r.items.map((it, i) => ({ index: i, description: it.description, qty: it.qty, unit: it.unit, disposition: it.disposition }))}
                   stockItems={stockItems}
                   canIssue={r.canHandle && r.status !== "cancelled" && r.status !== "completed"}
+                  // Greyed out once there is nothing left to check (the owner, display only):
+                  // the materials request was rejected, or the requestor received & confirmed it.
+                  disabledReason={r.poStatus === "REJECTED" ? "The materials request was rejected" : r.confirmedByName ? "Already received & confirmed by the requestor" : null}
                 />
               )}
               {/* Fulfillment handshake: the Warehouse informs availability; the
@@ -439,7 +442,7 @@ export function MaterialRequests({
                       purchased (now in-stock) materials to the requesting department,
                       deducting the released quantity from inventory. */}
                   {r.canRelease && r.items.some((it) => it.disposition === "purchase" && Number(it.issuedQty ?? 0) < Number(it.qty || 0)) && releasingId !== r.id && (
-                    <Button size="sm" className="h-7 text-xs" disabled={busy} onClick={() => setReleasingId(r.id)}>{r.releasedByName ? "Release remaining" : "Release to requestor"}</Button>
+                    <Button size="sm" className="h-7 text-xs" disabled={busy || r.poStatus === "REJECTED"} title={r.poStatus === "REJECTED" ? "The materials request was rejected" : undefined} onClick={() => setReleasingId(r.id)}>{r.releasedByName ? "Release remaining" : "Release to requestor"}</Button>
                   )}
                   {r.confirmedByName ? (
                     <>
@@ -459,7 +462,9 @@ export function MaterialRequests({
                     <Button size="sm" variant="outline" className="h-7 text-xs" disabled={busy} onClick={() => run(() => informMaterialAvailable(orderId, r.id))}>Inform requestor — available</Button>
                   )}
                   {r.isDeptHead && !r.confirmedByName && (
-                    <button type="button" disabled={busy} className="text-xs font-medium text-primary hover:underline" onClick={() => run(() => followUpMaterialRequest(orderId, r.id))}>Follow up</button>
+                    <button type="button" disabled={busy || r.poStatus === "REJECTED"} title={r.poStatus === "REJECTED" ? "The materials request was rejected" : undefined}
+                      className="text-xs font-medium text-primary hover:underline disabled:cursor-not-allowed disabled:text-muted-foreground disabled:no-underline disabled:opacity-60"
+                      onClick={() => run(() => followUpMaterialRequest(orderId, r.id))}>Follow up</button>
                   )}
                   {r.followUpCount ? <span className="text-xs text-muted-foreground">Followed up {r.followUpCount}×{r.lastFollowUpWhen ? ` · ${r.lastFollowUpWhen}` : ""}</span> : null}
                 </div>

@@ -1,3 +1,20 @@
+## 2026-12-15 · MRF card: buttons greyed out once rejected or received (owner-approved, Phase 3 UI)
+
+The owner, on the order's Phase 3 MRF cards: *"if materials request is rejected, check availability,
+release to requestor and follow up button must be greyed out. If Received & confirmed turned to green,
+check stock availability must be greyed out also."* Display only — who may act, the steps and the
+server actions are unchanged.
+
+- **Rejected** (the linked purchase request is REJECTED — the red "Materials request rejected" badge):
+  **Check stock availability**, **Release to requestor** and **Follow up** show greyed out and can't be
+  pressed, each with the reason as its tooltip.
+- **Received & confirmed** (the green badge): **Check stock availability** greyed out.
+- `MrfStockCheck` takes a `disabledReason`; `material-requests.tsx` passes it and disables the other two.
+
+Verified on the role harness (three MRFs: rejected, received & confirmed, open): Warehouseman and admin
+see all three greyed on the rejected one, Check stock greyed on the received one, and everything active
+on the open one.
+
 ## 2026-12-15 · Installments: mark past cash months paid
 
 The owner: *"add the option to mark past cash months paid"* — for amortizations already underway when
