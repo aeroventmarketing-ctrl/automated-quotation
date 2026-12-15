@@ -28,21 +28,7 @@ import { canEditCashDetails, cashEditKey, coerceCashEditRecord, diffCashDetails,
 import { refuse, done, type ActionResult } from "@/lib/action-result";
 import { requestorDeptKey, requisitionDeptLabel, PRODUCTION_DEPTS, REQUISITION_DEPT_KEYS } from "@/lib/order-workflow";
 import { round2 } from "@/lib/quote";
-
-/** Claim the next cash-voucher number — a plain 7-digit sequence, e.g. "0000810"
- *  (matches AeroVent's physical cash-voucher pad). */
-async function nextCashNumber(tx: Prisma.TransactionClient): Promise<string> {
-  const KEY = "cash_request_counter";
-  const row = await tx.appSetting.findUnique({ where: { key: KEY } });
-  const cur = typeof (row?.value as { n?: unknown } | null)?.n === "number" ? (row!.value as { n: number }).n : 0;
-  const n = cur + 1;
-  await tx.appSetting.upsert({
-    where: { key: KEY },
-    create: { key: KEY, value: { n } as Prisma.InputJsonValue },
-    update: { value: { n } as Prisma.InputJsonValue },
-  });
-  return String(n).padStart(7, "0");
-}
+import { nextCashNumber } from "@/lib/cash-number";
 
 const num = (s: unknown): number => {
   const n = Number(String(s ?? "").replace(/,/g, "").trim());

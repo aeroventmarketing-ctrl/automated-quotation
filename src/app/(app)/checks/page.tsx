@@ -10,6 +10,9 @@ import { getCashPosition, computeCashPosition, canSeeCashPosition, canEditCashPo
 import { getReceivablesOutstanding } from "@/lib/receivables";
 import { CheckMonitor } from "./check-monitor-table";
 import { CashPositionPanel } from "./cash-position-panel";
+import { InstallmentCheques } from "./installment-cheques";
+import { installmentChequeRows, installmentChequeTotals } from "@/lib/installments";
+import { loadInstallmentPlans } from "@/lib/installments-data";
 
 export const dynamic = "force-dynamic";
 
@@ -56,7 +59,11 @@ export default async function ChecksPage() {
 
   const todayYMD = new Intl.DateTimeFormat("en-CA", { timeZone: PH_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 
-  const rows = await loadCheckRegister(todayYMD);
+  const [rows, plans] = await Promise.all([loadCheckRegister(todayYMD), loadInstallmentPlans()]);
+  // Supplier installment PDCs (lib/installments) — listed under the register and
+  // counted in the cash position, issued cheques only.
+  const instRows = installmentChequeRows(plans, todayYMD);
+  const instTotals = installmentChequeTotals(instRows);
 
   const summary = checkWatchSummary(rows);
   // The cash position sits under the register and is driven by it: First
@@ -73,8 +80,8 @@ export default async function ChecksPage() {
           getReceivablesOutstanding().catch(() => 0),
         ]);
         return computeCashPosition(saved, {
-          firstPriority: summary.firstPriorityAmount,
-          totalPayables: summary.openAmount,
+          firstPriority: summary.firstPriorityAmount + instTotals.firstPriority,
+          totalPayables: summary.openAmount + instTotals.issued,
           receivables,
         });
       })()
@@ -92,7 +99,12 @@ export default async function ChecksPage() {
         </p>
       </div>
 
-      {rows.length === 0 ? (
+      {rows.length === 0 && instRows.length > 0 ? (
+        <>
+          <InstallmentCheques rows={instRows} totals={instTotals} />
+          {cash && <CashPositionPanel pos={cash} admin={canEditCashPosition(cashActor)} />}
+        </>
+      ) : rows.length === 0 ? (
         <Card>
           <CardContent className="py-8 text-center text-sm text-muted-foreground">
             Nothing to monitor yet. A purchase order appears here once it is due to be paid by check, and fills in
@@ -102,6 +114,7 @@ export default async function ChecksPage() {
       ) : (
         <>
           <CheckMonitor rows={rows} summary={summary} admin={admin} canDownload={canDownload} todayYMD={todayYMD} />
+          {instRows.length > 0 && <InstallmentCheques rows={instRows} totals={instTotals} />}
           {cash && <CashPositionPanel pos={cash} admin={canEditCashPosition(cashActor)} />}
         </>
       )}

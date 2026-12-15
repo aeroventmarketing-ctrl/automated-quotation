@@ -46,6 +46,8 @@ import { listActivityForActor, type ActivityView } from "@/lib/activity-log";
 import { buildCommissions, allDeals, isPayable, commissionToday } from "@/lib/sales-commission";
 import { commissionAccess } from "@/lib/commission-access";
 import { getSalesPersonnelIds } from "@/lib/sales-personnel";
+import { installmentTasks } from "@/lib/installments";
+import { cashRequestStatuses, loadInstallmentPlans } from "@/lib/installments-data";
 
 export type TaskArea = "order" | "purchase" | "cash" | "schedule" | "commission" | "quotation" | "inventory";
 
@@ -854,6 +856,28 @@ export async function buildMyDashboard(user: User): Promise<MyDashboard> {
           ref: row.poNumber || undefined,
           since: row.clearingYMD ?? undefined,
           createdAt: prCreatedAt.get(row.prId),
+        });
+      }
+    } catch { /* ignore */ }
+  }
+
+  // 2f) Supplier installments (lib/installments) — the owner's reminders, for the
+  //     two who keep the plans (the Payment Approver and the admin): a cheque to
+  //     write within 30 days, a month falling due within 7 (a cheque to fund, or
+  //     the cash to request), and anything past due and unpaid.
+  if (has("payment_approver")) {
+    try {
+      const todayYMD = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+      const plans = await loadInstallmentPlans();
+      const cashStatus = await cashRequestStatuses(plans);
+      for (const t of installmentTasks(plans, todayYMD, (id) => cashStatus.get(id) ?? null)) {
+        tasks.push({
+          key: t.key, area: "cash", areaLabel: AREA_LABEL.cash,
+          title: t.title, action: t.action,
+          client: null, amount: t.amount, currency: "PHP",
+          href: `/installments?id=${t.planId}`,
+          since: t.kind === "overdue" || t.dueYMD < todayYMD ? t.dueYMD : undefined,
+          createdAt: t.createdAt || undefined,
         });
       }
     } catch { /* ignore */ }
