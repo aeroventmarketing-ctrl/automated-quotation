@@ -161,6 +161,15 @@ async function doProposeStockAction(kind: StockActionKind, stockItemId: string, 
     const d = payloadRaw as ReservePayload;
     if (!(Number(d.qty) > 0)) throw new Error("Enter a quantity.");
     if (!(d.forRef ?? "").trim()) throw new Error("Enter what it's reserved for.");
+    // The owner: *"once quantity is zero, disallow reservation of item"* — refused
+    // when it is proposed, not only when it would be approved: nothing on hand (or
+    // nothing left unreserved) means there is nothing to set aside.
+    const onHand = Number(item.quantity);
+    if (!(onHand > 0)) throw new Error(`${item.name} has none on hand — it can't be reserved.`);
+    const held = await prisma.stockReservation.aggregate({ where: { stockItemId, active: true }, _sum: { qty: true } });
+    const available = round3(onHand - Number(held._sum.qty ?? 0));
+    if (!(available > 0)) throw new Error(`All ${onHand} ${item.unit} of ${item.name} are already reserved — nothing left to reserve.`);
+    if (Number(d.qty) > available) throw new Error(`Only ${available} ${item.unit} available to reserve.`);
     payload = { qty: Number(d.qty), forRef: d.forRef.trim(), note: (d.note ?? "").trim() || null, validUntil: (d.validUntil ?? "").trim() || null } satisfies ReservePayload;
   } else {
     const d = payloadRaw as TransferPayload;
