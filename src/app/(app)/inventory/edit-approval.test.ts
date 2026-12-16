@@ -186,6 +186,8 @@ run("an inventory request ends with the price owner", () => {
     be("payment_approver"); await approveStockAction((await action())!.id);
     expect((await action())!.status).toBe("APPLIED");
     expect(await prisma.stockReservation.count()).toBe(1);
+    // Stamped with who ASKED (the Warehouseman), not the last approver.
+    expect((await prisma.stockReservation.findFirst())!.byName).toBe("Willy Ho");
   });
 
   // The owner: "once quantity is zero, disallow reservation of item".

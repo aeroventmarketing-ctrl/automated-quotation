@@ -30,7 +30,8 @@ interface Reservation {
   qty: number;
   forRef: string;
   note: string | null;
-  byName: string;
+  byName: string; // who asked for it (lib/reservation-requester)
+  approvedByName?: string | null; // who signed it off, when someone else
   createdAt: string;
   validUntil: string | null;
 }
@@ -428,7 +429,7 @@ function StockRow({ item, canManage, canProposeEdit, chainNote, showPrices, show
                       <span className="font-medium tabular-nums">{fmt(r.qty)} {item.unit}</span>
                       <span>→ {r.forRef}</span>
                       {r.note && <span className="text-muted-foreground">· {r.note}</span>}
-                      <span className="text-muted-foreground">· Owner: {r.byName}</span>
+                      <span className="text-muted-foreground">· Requested by {r.byName}{r.approvedByName ? ` · approved by ${r.approvedByName}` : ""}</span>
                       <span className="text-muted-foreground">· {new Date(r.createdAt).toLocaleString("en-PH", { timeZone: "Asia/Manila", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}</span>
                       {r.validUntil && (
                         <span className={expired ? "font-medium text-destructive" : "text-muted-foreground"}>
@@ -989,7 +990,7 @@ export function InventoryManager({ items, canManage, canProposeEdit = canManage,
                       <th className="py-1 pr-2 text-right font-medium">On hand</th>
                       <th className="py-1 pr-2 font-medium">For</th>
                       <th className="py-1 pr-2 font-medium">Purpose</th>
-                      <th className="py-1 pr-2 font-medium">Reserved by</th>
+                      <th className="py-1 pr-2 font-medium">Requested by</th>
                       <th className="py-1 font-medium">Valid until</th>
                     </tr>
                   </thead>
@@ -1008,6 +1009,7 @@ export function InventoryManager({ items, canManage, canProposeEdit = canManage,
                           <td className="py-1 pr-2 text-muted-foreground">{r.note || "—"}</td>
                           <td className="py-1 pr-2 text-muted-foreground">
                             {r.byName} · {new Date(r.createdAt).toLocaleDateString("en-PH", { timeZone: "Asia/Manila", month: "short", day: "numeric", year: "numeric" })}
+                            {r.approvedByName && <div className="text-[11px]">approved by {r.approvedByName}</div>}
                           </td>
                           <td className={`py-1 ${expired ? "font-medium text-destructive" : "text-muted-foreground"}`}>
                             {r.validUntil ? `${new Date(r.validUntil).toLocaleDateString("en-PH", { timeZone: "Asia/Manila", month: "short", day: "numeric", year: "numeric" })}${expired ? " (expired)" : ""}` : "—"}
