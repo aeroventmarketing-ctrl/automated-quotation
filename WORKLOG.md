@@ -1,3 +1,19 @@
+## 2026-12-16 · Rejected MRFs: the actions are refused, not only greyed (owner-approved, Phase 3)
+
+The owner, after #662 greyed the buttons out: *"Also block these actions on rejected requests."* A gating
+change in frozen Phase 3, approved in the conversation.
+
+- `isMrfRejected` (orders/actions): the MRF's linked purchase request is REJECTED — read exactly as the
+  order page reads the red badge (newest live linked request, lib/mrf-linked-pr).
+- Refused on a rejected MRF: **Release to requestor** (`releaseMaterialToRequestor` — a readable refusal),
+  **Follow up** (`followUpMaterialRequest`), and the stock check's **Issue from stock** /
+  **Send to purchasing** (`issueMrfLineFromStock`, `sendMrfLineToPurchasing`): *"This materials request
+  was rejected — nothing more can be done on it."* Nothing else in the MRF flow changes.
+
+Verified on the role harness, on a copy booted with the greying removed so the buttons could be pressed:
+Follow up, Release & deduct from stock and To purchasing on rejected MRFs each answered with that message,
+and nothing was saved (no follow-up, no release, no disposition). The shipped page keeps the buttons greyed.
+
 ## 2026-12-15 · MRF card: buttons greyed out once rejected or received (owner-approved, Phase 3 UI)
 
 The owner, on the order's Phase 3 MRF cards: *"if materials request is rejected, check availability,
