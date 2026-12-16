@@ -404,7 +404,16 @@ function sentBackLine(chainLog: unknown): string | null {
   return `Amount changed ${peso(s.from)} → ${peso(s.to)} after the voucher was prepared — sent back to the Payment Approver — ${s.byName} (${s.role || "Purchaser"}) · ${formatDateTime(s.at ? new Date(s.at) : undefined)}`;
 }
 
-export function buildPurchaseTrail(pr: PurchaseRequestLike): string[] {
+/**
+ * The person who raised the MRF a purchase request was escalated from — the
+ * owner, on MRF #0780: *"In requested - Joemel Jamero, Joemel is one of the
+ * approver. Show the name of the requestor of Motor Controller department."* The
+ * request row itself is created by whoever sent the MRF to purchasing (usually the
+ * Warehouseman), so its `createdByName` is not the requestor.
+ */
+export interface MrfRequester { byName: string; at: string; deptLabel: string; formNo: string }
+
+export function buildPurchaseTrail(pr: PurchaseRequestLike, mrf?: MrfRequester | null): string[] {
   const status = pr.status as PRStatus;
   const log = coerceChainLog(pr.chainLog);
   const stamp = (label: string, title: string, who?: string | null, at?: Date | null) =>
@@ -441,7 +450,13 @@ export function buildPurchaseTrail(pr: PurchaseRequestLike): string[] {
       ? stamp("Raised automatically when the payment was cleared", "cleared by", pr.createdByName, pr.createdAt)
       : isBoughtInRequest(pr)
         ? stamp("Bought-in items requested", purchaser, pr.createdByName, pr.createdAt)
-        : stamp("Requested", "Requestor", pr.createdByName, pr.createdAt),
+        : mrf?.byName
+          ? `Requested — ${mrf.byName} (${mrf.deptLabel} · MRF #${mrf.formNo}) · ${formatDateTime(mrf.at ? new Date(mrf.at) : undefined)}`
+          : stamp("Requested", "Requestor", pr.createdByName, pr.createdAt),
+    // …and who passed it on to purchasing, when that was someone else.
+    mrf?.byName && pr.createdByName && pr.createdByName !== mrf.byName
+      ? `Sent to purchasing — ${pr.createdByName} · ${formatDateTime(pr.createdAt ?? undefined)}`
+      : null,
     firstLine,
     sentBackLine(pr.chainLog),
     lstamp("Purchase order approved", approver, "approve_po"),
@@ -471,6 +486,8 @@ export function buildPurchaseChainRow(
   pr: PurchaseRequestLike,
   ctx: {
     mrfNo?: string | null;
+    /** Who raised the MRF this request came from — named as the requestor. */
+    mrfRequester?: MrfRequester | null;
     canManagePO: boolean;
     canCancel?: boolean;
     canDelete?: boolean;
@@ -503,7 +520,7 @@ export function buildPurchaseChainRow(
   const checkActor = { admin: ctx.admin, paymentApprover: ctx.paymentApprover, accounting: ctx.accounting };
   const prItems = Array.isArray(pr.items) ? (pr.items as string[]) : [];
   const prSkus = Array.isArray(pr.itemSkus) ? (pr.itemSkus as unknown[]).map((v) => String(v ?? "")) : [];
-  const trail = buildPurchaseTrail(pr);
+  const trail = buildPurchaseTrail(pr, ctx.mrfRequester);
   const returns = buildReturnViews(pr);
   // Inspectors (purchaser / warehouse / plant manager) can flag a return; the
   // purchaser or warehouse can mark the replacement received.

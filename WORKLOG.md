@@ -1,3 +1,20 @@
+## 2026-12-16 · Purchasing: an MRF's request names the department's requestor
+
+The owner, on Motor Controller MRF #0780 in Purchasing: *"In requested - Joemel Jamero, Joemel is one of
+the approver. Show the name of the requestor of Motor Controller department."* A purchase request escalated
+from an MRF is created by whoever sends the MRF to purchasing (usually the Warehouseman), so its
+"Requested — … (Requestor)" line named him, not the department head who raised the MRF.
+
+- `buildPurchaseTrail` (lib/purchase-chain-row — tested) takes the MRF's requestor (`MrfRequester`): the
+  line reads **Requested — Richard Ralph Martinez (Motor Controller · MRF #0780)** with the MRF's date,
+  followed by **Sent to purchasing — Joemel Jamero** when someone else passed it on.
+- Passed in from the MRF on the Purchasing page (single and combined POs) and on the order's Phase 4 chain.
+  A label change only — who acts, the steps and their order are unchanged (Phase 4 display).
+
+Verified on the role harness: an MRF raised by Marco Dela Cruz (Motor Controller) and sent on by Willy Ho
+reads *Requested — Marco Dela Cruz (Motor Controller · MRF #0780) · Sent to purchasing — Willy Ho* on both
+the Purchasing page and the order page.
+
 ## 2026-12-16 · Reservations name who asked for them, not the approver
 
 The owner, on the Reserved stock list: *"Reserved by Joemel not by Rey Gil or Reyjellan Gil, both are
