@@ -327,7 +327,12 @@ function StockRow({ item, canManage, canProposeEdit, chainNote, showPrices, show
               ) : (
                 <>
                   <Button size="sm" variant={panel === "label" ? "default" : "outline"} className="h-7 w-7 p-0" title="Label — barcode / QR" aria-label="Label" onClick={() => setPanel((p) => (p === "label" ? "none" : "label"))}><Tag className="h-3.5 w-3.5" /></Button>
-                  <Button size="sm" variant={panel === "reserve" ? "default" : "outline"} className="relative h-7 w-7 p-0" title={`Reserve${item.reservations.length ? ` (${item.reservations.length} active)` : ""}`} aria-label="Reserve" onClick={() => setPanel((p) => (p === "reserve" ? "none" : "reserve"))}>
+                  <Button size="sm" variant={panel === "reserve" ? "default" : "outline"} className="relative h-7 w-7 p-0"
+                    // Nothing on hand (or all of it already reserved) — nothing to reserve. The
+                    // panel still opens when there are reservations to see or release.
+                    disabled={item.available <= 0 && item.reservations.length === 0}
+                    title={item.available <= 0 ? (item.quantity <= 0 ? "None on hand — can't be reserved" : "All on-hand stock is already reserved") + (item.reservations.length ? ` (${item.reservations.length} active)` : "") : `Reserve${item.reservations.length ? ` (${item.reservations.length} active)` : ""}`}
+                    aria-label="Reserve" onClick={() => setPanel((p) => (p === "reserve" ? "none" : "reserve"))}>
                     <Bookmark className="h-3.5 w-3.5" />
                     {item.reservations.length > 0 && <span className="absolute -right-1 -top-1 flex h-3 min-w-3 items-center justify-center rounded-full bg-primary px-0.5 text-[8px] font-bold leading-none text-primary-foreground">{item.reservations.length}</span>}
                   </Button>
@@ -410,7 +415,7 @@ function StockRow({ item, canManage, canProposeEdit, chainNote, showPrices, show
                 <label className="text-xs text-muted-foreground">For (order / job)<Input className="h-8 w-44" placeholder="e.g. AFBM-JO2600054" value={resvRef} onChange={(e) => setResvRef(e.target.value)} /></label>
                 <label className="text-xs text-muted-foreground">Purpose / note<Input className="h-8 w-44" placeholder="reason for reserving" value={resvNote} onChange={(e) => setResvNote(e.target.value)} /></label>
                 <label className="text-xs text-muted-foreground">Valid until<Input className="h-8 w-40" type="date" value={resvValid} onChange={(e) => setResvValid(e.target.value)} /></label>
-                <Button size="sm" className="h-8" disabled={busy} onClick={reserve}>{busy ? "…" : "Propose reserve"}</Button>
+                <Button size="sm" className="h-8" disabled={busy || item.available <= 0} title={item.available <= 0 ? "Nothing available to reserve" : undefined} onClick={reserve}>{busy ? "…" : "Propose reserve"}</Button>
                 <span className="text-xs text-muted-foreground">{fmt(item.available)} {item.unit} available</span>
                 {err && <span className="text-xs text-destructive">{err}</span>}
               </div>

@@ -1,3 +1,20 @@
+## 2026-12-16 · Inventory: no reservation when nothing is on hand
+
+The owner, on a pending *Reserve 1 pc · PULLEY 3"Ø x 2B BIG HUB* raised against 0 on hand (its approval
+already failing with "Only 0 pc available to reserve"): *"once quantity is zero, disallow reservation of
+item."*
+
+- `proposeStockAction("RESERVE")` now refuses **when it is proposed**, not only at approval: *"… has none on
+  hand — it can't be reserved"* at 0 on hand; *"All n … are already reserved — nothing left to reserve"*
+  when every unit is held; *"Only n … available to reserve"* when asking for more than is free.
+- The row's **Reserve** button is greyed out (tooltip says why) when nothing is available and there are no
+  reservations to view; **Propose reserve** inside the panel is greyed out too when nothing is available.
+- Requests already pending from before stay as they are — approval still refuses them, and Reject clears them.
+
+Verified: `edit-approval.test.ts` (DB) — zero on hand, fully reserved and over-asking are refused, a
+request within what's free still goes through; on the role harness the Warehouseman sees Reserve greyed
+on an item at 0 ("None on hand — can't be reserved") and active on one with stock.
+
 ## 2026-12-16 · Inventory: a "Reserved" indicator that lists every reserved item
 
 The owner: *"In inventory tab, show an indicator of reserved item, once indicator is clicked it will show

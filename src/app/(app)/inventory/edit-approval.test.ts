@@ -188,6 +188,25 @@ run("an inventory request ends with the price owner", () => {
     expect(await prisma.stockReservation.count()).toBe(1);
   });
 
+  // The owner: "once quantity is zero, disallow reservation of item".
+  it("refuses to propose a reservation when nothing is on hand, or all of it is reserved", async () => {
+    be("warehouse");
+    await prisma.stockItem.update({ where: { id: itemId }, data: { quantity: 0 } });
+    const none = await proposeStockAction("RESERVE", itemId, { qty: 1, forRef: "AFBM00004647J" });
+    expect(none.ok).toBe(false);
+    expect(!none.ok && none.error).toMatch(/none on hand — it can't be reserved/);
+
+    await prisma.stockItem.update({ where: { id: itemId }, data: { quantity: 3 } });
+    await prisma.stockReservation.create({ data: { stockItemId: itemId, qty: 3, forRef: "JO 1", byName: "x" } });
+    const all = await proposeStockAction("RESERVE", itemId, { qty: 1, forRef: "JO 2" });
+    expect(!all.ok && all.error).toMatch(/already reserved — nothing left/);
+
+    await prisma.stockReservation.updateMany({ data: { qty: 1 } });
+    const over = await proposeStockAction("RESERVE", itemId, { qty: 5, forRef: "JO 3" });
+    expect(!over.ok && over.error).toMatch(/Only 2 .* available to reserve/);
+    expect(await proposeStockAction("RESERVE", itemId, { qty: 2, forRef: "JO 3" })).toEqual({ ok: true });
+  });
+
   // The price owner IS the final approver, so their own edit has nobody left to
   // wait for. Previously it filed itself as a Warehouseman's and queued for two
   // people who would only have been signing on their behalf.
