@@ -94,6 +94,7 @@ import { canReceivePo, receiveScope, type ReceiveScope } from "@/lib/purchase-re
 import { NOT_DUPLICATE_KEY, DUPLICATE_REVIEW_ROLES, readNotDuplicate } from "@/lib/duplicate-requests";
 import { DUPLICATE_FLAGS_TAG } from "@/lib/duplicate-requests-data";
 import { refuse, done, type ActionResult } from "@/lib/action-result";
+import { linkedPrByMrf } from "@/lib/mrf-linked-pr";
 import { isLocationAllowedForDept, PLANT_LOCATION, pickIssueRow } from "@/lib/stock-location";
 import { releasedBySku, deductedBySku } from "@/lib/mrf-release-audit";
 import { recordDeptStockTransfer, isDuctHardwareStockName } from "@/lib/dept-stock-transfer";
@@ -1839,8 +1840,24 @@ export async function confirmMaterialReceipt(quotationId: string, requestId: str
 }
 
 /** The requesting department follows up on an outstanding material request. */
+/**
+ * The MRF's purchase request was REJECTED — the card's red "Materials request
+ * rejected" badge, read the same way the order page reads it (its newest live
+ * linked request, lib/mrf-linked-pr).
+ *
+ * The owner, 2026-12-16, after greying the buttons out (#662): *"Also block these
+ * actions on rejected requests"* — release to requestor, follow up, and the
+ * stock check's issue / send-to-purchasing are refused here, not just hidden.
+ */
+async function isMrfRejected(quotationId: string, mrfId: string): Promise<boolean> {
+  const prs = await prisma.purchaseRequest.findMany({ where: { quotationId, mrfId }, select: { mrfId: true, status: true, createdAt: true } });
+  return linkedPrByMrf(prs).get(mrfId)?.status === "REJECTED";
+}
+const MRF_REJECTED_MSG = "This materials request was rejected — nothing more can be done on it.";
+
 export async function followUpMaterialRequest(quotationId: string, requestId: string): Promise<void> {
   const { user, cls, wf, idx, mrf } = await loadMrfForDeptHead(quotationId, requestId);
+  if (await isMrfRejected(quotationId, requestId)) throw new Error(MRF_REJECTED_MSG);
   const followUps = [...(mrf.followUps ?? []), { at: new Date().toISOString(), byName: user.name }];
   const materialRequests = wf.materialRequests.slice();
   materialRequests[idx] = { ...mrf, followUps };
@@ -1900,6 +1917,7 @@ export async function releaseMaterialToRequestor(
   if (idx < 0) throw new Error("Material request not found.");
   const mrf = wf.materialRequests[idx];
   if (mrf.status === "cancelled") throw new Error("A cancelled request can't be released.");
+  if (await isMrfRejected(quotationId, requestId)) return refuse(MRF_REJECTED_MSG);
   // Record the released quantity PER purchase line (accumulating across releases).
   // Only the lines actually released this round are updated — a partial release
   // leaves the rest as "To purchase" so the card shows what/how much was released.
@@ -2540,6 +2558,7 @@ export async function issueMrfLineFromStock(
   if (idx < 0) throw new Error("Material request not found.");
   const mrf = wf.materialRequests[idx];
   if (mrf.status === "cancelled" || mrf.status === "completed") throw new Error("This material request is already closed.");
+  if (await isMrfRejected(quotationId, requestId)) throw new Error(MRF_REJECTED_MSG);
   const target = mrf.items[lineIndex];
   if (!target) throw new Error("Line not found — refresh and try again.");
   if (target.disposition) throw new Error("This line has already been handled — refresh and try again.");
@@ -2588,6 +2607,7 @@ export async function sendMrfLineToPurchasing(quotationId: string, requestId: st
   if (idx < 0) throw new Error("Material request not found.");
   const mrf = wf.materialRequests[idx];
   if (mrf.status === "cancelled" || mrf.status === "completed") throw new Error("This material request is already closed.");
+  if (await isMrfRejected(quotationId, requestId)) throw new Error(MRF_REJECTED_MSG);
   const target = mrf.items[lineIndex];
   if (!target) throw new Error("Line not found — refresh and try again.");
   if (target.disposition) throw new Error("This line has already been handled — refresh and try again.");
