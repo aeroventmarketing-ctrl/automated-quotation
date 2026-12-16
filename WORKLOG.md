@@ -1,3 +1,21 @@
+## 2026-12-16 · Reservations name who asked for them, not the approver
+
+The owner, on the Reserved stock list: *"Reserved by Joemel not by Rey Gil or Reyjellan Gil, both are
+approver only. Show the name of requestor."* A reservation proposed through the approval chain was stamped
+with the name of whoever applied it — the last approver.
+
+- New reservations carry the **proposer** (`applyAction` RESERVE → `a.proposedByName`).
+- Existing ones: `reservationRequesters` (lib/reservation-requester — tested) recovers the proposer from the
+  APPLIED Reserve request that created each one (same item, "for" and quantity, applied within 5 minutes,
+  one request per reservation); the inventory page shows that name, and anything it can't match keeps the
+  stored name.
+- Shown as **Requested by** Joemel Jamero · *approved by* Reyjellan Gil — in the Reserved stock panel and in
+  each item's reservation list (was "Owner:").
+
+Verified: `edit-approval.test.ts` (DB) — an approved Warehouseman's reservation is stamped Willy Ho, not the
+Payment Approver; on the role harness an old-style reservation stamped "Reyjellan Gil" with an applied
+request from Joemel Jamero reads *Requested by Joemel Jamero · approved by Reyjellan Gil*.
+
 ## 2026-12-16 · Inventory: no reservation when nothing is on hand
 
 The owner, on a pending *Reserve 1 pc · PULLEY 3"Ø x 2B BIG HUB* raised against 0 on hand (its approval

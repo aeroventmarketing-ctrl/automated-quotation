@@ -425,7 +425,9 @@ async function applyAction(
     const agg = await tx.stockReservation.aggregate({ where: { stockItemId: item.id, active: true }, _sum: { qty: true } });
     const available = Number(item.quantity) - Number(agg._sum.qty ?? 0);
     if (d.qty > available) throw new Error(`Only ${available} ${item.unit} available to reserve.`);
-    await tx.stockReservation.create({ data: { stockItemId: item.id, qty: d.qty, forRef: d.forRef, note: d.note, byName, validUntil: d.validUntil ? new Date(d.validUntil) : null } });
+    // Stamped with who ASKED for it, not who signed last — the owner: "Reserved by
+    // Joemel not by Rey Gil or Reyjellan Gil, both are approver only."
+    await tx.stockReservation.create({ data: { stockItemId: item.id, qty: d.qty, forRef: d.forRef, note: d.note, byName: a.proposedByName ?? byName, validUntil: d.validUntil ? new Date(d.validUntil) : null } });
     return;
   }
 

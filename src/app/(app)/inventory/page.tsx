@@ -3,6 +3,7 @@ import { AwaitingDeliveryPanel } from "./awaiting-delivery-panel";
 import { canConfirmHold, isAwaitingRef, isShortDeliveryLeftover, poRefOfAwaiting } from "@/lib/awaiting-delivery";
 import { ShoppingCart, History, ScrollText } from "lucide-react";
 import { prisma } from "@/lib/db";
+import { reservationRequesters } from "@/lib/reservation-requester";
 import { getCurrentUser, isAdmin } from "@/lib/auth";
 import { getWorkflowRoles, userHasWorkflowRole, type WorkflowRoleKey } from "@/lib/workflow-roles";
 import { inventoryAccess } from "@/lib/catalogue-access";
@@ -294,14 +295,36 @@ export default async function InventoryPage() {
 }
 
 async function loadItems() {
-  const [list, reservations] = await Promise.all([
+  const [list, reservations, appliedReserves] = await Promise.all([
     prisma.stockItem.findMany({ where: { active: true }, orderBy: [{ name: "asc" }] }),
     prisma.stockReservation.findMany({ where: { active: true }, orderBy: { createdAt: "asc" } }),
+    // The Reserve requests that created them — to name who ASKED (lib/reservation-requester).
+    prisma.stockAction
+      .findMany({
+        where: { kind: "RESERVE", status: "APPLIED" },
+        select: { stockItemId: true, payload: true, proposedByName: true, approverByName: true, purchaserByName: true, warehouseByName: true, appliedAt: true },
+      })
+      .catch(() => []),
   ]);
-  const byItem = new Map<string, { id: string; qty: number; forRef: string; note: string | null; byName: string; createdAt: string; validUntil: string | null }[]>();
+  const requesters = reservationRequesters(
+    reservations.map((r) => ({ id: r.id, stockItemId: r.stockItemId, qty: Number(r.qty), forRef: r.forRef, byName: r.byName, createdAt: r.createdAt })),
+    appliedReserves.map((a) => {
+      const p = (a.payload ?? {}) as { qty?: unknown; forRef?: unknown };
+      return {
+        stockItemId: a.stockItemId,
+        qty: Number(p.qty) || 0,
+        forRef: typeof p.forRef === "string" ? p.forRef : "",
+        proposedByName: a.proposedByName,
+        approvedByName: a.approverByName ?? a.purchaserByName ?? a.warehouseByName ?? null,
+        appliedAt: a.appliedAt,
+      };
+    }),
+  );
+  const byItem = new Map<string, { id: string; qty: number; forRef: string; note: string | null; byName: string; approvedByName: string | null; createdAt: string; validUntil: string | null }[]>();
   for (const r of reservations) {
     const arr = byItem.get(r.stockItemId) ?? [];
-    arr.push({ id: r.id, qty: Number(r.qty), forRef: r.forRef, note: r.note, byName: r.byName, createdAt: r.createdAt.toISOString(), validUntil: r.validUntil ? r.validUntil.toISOString() : null });
+    const who = requesters.get(r.id);
+    arr.push({ id: r.id, qty: Number(r.qty), forRef: r.forRef, note: r.note, byName: who?.requestedBy ?? r.byName, approvedByName: who?.approvedBy ?? null, createdAt: r.createdAt.toISOString(), validUntil: r.validUntil ? r.validUntil.toISOString() : null });
     byItem.set(r.stockItemId, arr);
   }
   return list.map((i) => {
