@@ -4,7 +4,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { awaitingMessage, isAwaitingRef, poRefOfAwaiting } from "@/lib/awaiting-delivery";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { ScanLine, Search, X, Eye, Upload, Tag, Bookmark, Pencil, SlidersHorizontal, ChevronRight, BellRing, History } from "lucide-react";
+import { ScanLine, Search, X, Eye, Upload, Tag, Bookmark, Pencil, SlidersHorizontal, ChevronRight, BellRing, History, Lock } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { stockAvailable, stockStatus, stockValue } from "@/lib/stock-figures";
 import { Button } from "@/components/ui/button";
@@ -562,7 +562,20 @@ export function InventoryManager({ items, canManage, canProposeEdit = canManage,
         (it.category ?? "").toLowerCase().includes(q) ||
         (it.location ?? "").toLowerCase().includes(q),
       );
-  const priceFiltered = needsPrice && showPrices ? searched.filter((it) => it.sellPrice <= 0) : searched;
+  // Quick filter: items with stock reserved for an order / job — the owner's
+  // "show an indicator of reserved item, once clicked it will show all items that
+  // are reserved". Holds on bought stock awaiting Receive are left out: they carry
+  // their own "Pending" tag and aren't reservations anyone made.
+  const [onlyReserved, setOnlyReserved] = useState(false);
+  const listToggleRef = useRef<HTMLInputElement>(null);
+  const realReservations = (it: Item) => it.reservations.filter((r) => !isAwaitingRef(r.forRef));
+  const reservedItems = items.filter((it) => realReservations(it).length > 0);
+  const reservedRows = reservedItems
+    .flatMap((it) => realReservations(it).map((r) => ({ item: it, r })))
+    .sort((a, b) => a.item.name.localeCompare(b.item.name) || a.r.createdAt.localeCompare(b.r.createdAt));
+  const reservedIds = new Set(reservedItems.map((it) => it.id));
+  const reserveFiltered = onlyReserved ? searched.filter((it) => reservedIds.has(it.id)) : searched;
+  const priceFiltered = needsPrice && showPrices ? reserveFiltered.filter((it) => it.sellPrice <= 0) : reserveFiltered;
   // Status drill-down from the Low / Out stock tiles (?status=low|out). Read from
   // the URL so clicking a tile updates the list live (the component stays mounted).
   const statusParam = searchParams.get("status");
@@ -886,6 +899,19 @@ export function InventoryManager({ items, canManage, canProposeEdit = canManage,
           className="inline-flex h-8 items-center gap-1 rounded-md border bg-background px-2.5 text-sm hover:bg-accent" title={dir === "asc" ? "Ascending" : "Descending"}>
           {dir === "asc" ? "↑ Asc" : "↓ Desc"}
         </button>
+        {reservedItems.length > 0 && (
+          <button type="button"
+            onClick={() => {
+              setOnlyReserved((v) => !v);
+              // Open the item list so the reserved items are in view.
+              if (!onlyReserved && listToggleRef.current) listToggleRef.current.checked = true;
+            }}
+            className={`inline-flex h-8 items-center gap-1 rounded-md border px-2.5 text-sm ${onlyReserved ? "border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300" : "bg-background hover:bg-accent"}`}
+            title="Show only items with stock reserved for an order or job">
+            <Lock className="h-3.5 w-3.5" />
+            {onlyReserved ? "✓ " : ""}Reserved ({reservedItems.length})
+          </button>
+        )}
         {showSell && needPriceCount > 0 && (
           <button type="button" onClick={() => setNeedsPrice((v) => !v)}
             className={`inline-flex h-8 items-center gap-1 rounded-md border px-2.5 text-sm ${needsPrice ? "border-amber-500 bg-amber-50 text-amber-700 dark:bg-amber-950/40" : "bg-background hover:bg-accent"}`}
@@ -941,7 +967,55 @@ export function InventoryManager({ items, canManage, canProposeEdit = canManage,
               re-expands on re-render; this can't). It opens by default only when
               something is waiting on this viewer — otherwise a thousand-row list
               greets everybody on arrival. */}
-          <input type="checkbox" id="inv-list-toggle" className="peer hidden" defaultChecked={pendingFirst && awaitingCount > 0} />
+          {onlyReserved && reservedRows.length > 0 && (
+            <div className="mb-2 rounded-md border border-indigo-200 bg-indigo-50/50 p-2 dark:border-indigo-900 dark:bg-indigo-950/20">
+              <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-indigo-800 dark:text-indigo-300">
+                  Reserved stock — {reservedRows.length} reservation{reservedRows.length === 1 ? "" : "s"} on {reservedItems.length} item{reservedItems.length === 1 ? "" : "s"}
+                </span>
+                <button type="button" onClick={() => setOnlyReserved(false)} className="text-muted-foreground hover:text-foreground">Show all items</button>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[640px] text-xs">
+                  <thead>
+                    <tr className="border-b text-left text-muted-foreground">
+                      <th className="py-1 pr-2 font-medium">Item</th>
+                      <th className="py-1 pr-2 text-right font-medium">Reserved</th>
+                      <th className="py-1 pr-2 text-right font-medium">On hand</th>
+                      <th className="py-1 pr-2 font-medium">For</th>
+                      <th className="py-1 pr-2 font-medium">Purpose</th>
+                      <th className="py-1 pr-2 font-medium">Reserved by</th>
+                      <th className="py-1 font-medium">Valid until</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {reservedRows.map(({ item: it, r }) => {
+                      const expired = r.validUntil != null && new Date(r.validUntil).getTime() < Date.now();
+                      return (
+                        <tr key={r.id} className="border-b last:border-0">
+                          <td className="py-1 pr-2">
+                            <span className="font-medium">{it.name}</span>
+                            <span className="text-muted-foreground">{it.sku ? ` · ${it.sku}` : ""}{it.location ? ` · ${it.location}` : ""}</span>
+                          </td>
+                          <td className="py-1 pr-2 text-right tabular-nums font-medium">{fmt(r.qty)} {it.unit}</td>
+                          <td className="py-1 pr-2 text-right tabular-nums text-muted-foreground">{fmt(it.quantity)}</td>
+                          <td className="py-1 pr-2">{r.forRef}</td>
+                          <td className="py-1 pr-2 text-muted-foreground">{r.note || "—"}</td>
+                          <td className="py-1 pr-2 text-muted-foreground">
+                            {r.byName} · {new Date(r.createdAt).toLocaleDateString("en-PH", { timeZone: "Asia/Manila", month: "short", day: "numeric", year: "numeric" })}
+                          </td>
+                          <td className={`py-1 ${expired ? "font-medium text-destructive" : "text-muted-foreground"}`}>
+                            {r.validUntil ? `${new Date(r.validUntil).toLocaleDateString("en-PH", { timeZone: "Asia/Manila", month: "short", day: "numeric", year: "numeric" })}${expired ? " (expired)" : ""}` : "—"}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+          <input ref={listToggleRef} type="checkbox" id="inv-list-toggle" className="peer hidden" defaultChecked={pendingFirst && awaitingCount > 0} />
           <label htmlFor="inv-list-toggle" className="flex w-full cursor-pointer select-none items-center gap-1.5 border-t py-2 text-xs font-medium text-muted-foreground hover:text-foreground peer-checked:[&_svg]:rotate-90">
             <ChevronRight className="h-3.5 w-3.5 transition-transform" />
             Item list ({filtered.length}{filtered.length !== items.length ? ` of ${items.length}` : ""}) — click to show / hide

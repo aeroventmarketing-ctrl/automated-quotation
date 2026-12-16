@@ -1,3 +1,22 @@
+## 2026-12-16 · Inventory: a "Reserved" indicator that lists every reserved item
+
+The owner: *"In inventory tab, show an indicator of reserved item, once indicator is clicked it will show
+all items that are reserved in inventory."*
+
+- **Reserved (n)** beside the search / sort controls — n is the number of items with stock reserved for an
+  order or job. Clicking it narrows the item list to those items, opens the list, and shows a **Reserved
+  stock** panel with every reservation: item (SKU, location), quantity reserved, on hand, what it's for,
+  purpose, who reserved it and when, and valid-until (red when expired). Click again, or **Show all
+  items**, to go back.
+- Holds on bought stock awaiting Receive & Add Stock are not counted — they aren't reservations anyone
+  made, and already carry their own "Pending" tag and the "Bought — not usable yet" box.
+- Display only, for everyone who opens Inventory (the Reserved column was already theirs); no permission
+  or stock rule changes.
+
+Verified on the role harness (two reservations, one expired, plus an awaiting-Receive hold): Payment
+Approver, Warehouseman and Sales see **Reserved (2)**; clicking it lists both (the expired one in red),
+leaves the awaiting hold out, and opens the item list at "2 of 3".
+
 ## 2026-12-16 · Rejected MRFs: the actions are refused, not only greyed (owner-approved, Phase 3)
 
 The owner, after #662 greyed the buttons out: *"Also block these actions on rejected requests."* A gating
