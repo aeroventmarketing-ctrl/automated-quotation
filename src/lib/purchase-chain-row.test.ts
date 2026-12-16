@@ -202,3 +202,26 @@ describe("the bought-in request the Purchaser raises", () => {
     expect(row.autoRaised).toBe(false);
   });
 });
+
+/**
+ * The owner, on MRF #0780: "In requested - Joemel Jamero, Joemel is one of the
+ * approver. Show the name of the requestor of Motor Controller department."
+ */
+describe("a request escalated from an MRF", () => {
+  const mrf = { byName: "Richard Ralph Martinez", at: "2026-12-15T06:30:00.000Z", deptLabel: "Motor Controller", formNo: "0780" };
+  it("names the MRF's requestor, then who sent it to purchasing", () => {
+    const trail = buildPurchaseTrail({ ...pr("APPROVED"), mrfId: "m1", createdByName: "Joemel Jamero" }, mrf);
+    expect(trail[0]).toMatch(/^Requested — Richard Ralph Martinez \(Motor Controller · MRF #0780\) · /);
+    expect(trail[1]).toMatch(/^Sent to purchasing — Joemel Jamero · /);
+    expect(trail.join(" ")).not.toContain("Joemel Jamero (Requestor)");
+  });
+  it("no separate line when the requestor sent it on themselves; unchanged without an MRF", () => {
+    const own = buildPurchaseTrail({ ...pr("APPROVED"), mrfId: "m1", createdByName: "Richard Ralph Martinez" }, mrf);
+    expect(own.join(" ")).not.toContain("Sent to purchasing");
+    expect(buildPurchaseTrail({ ...pr("APPROVED"), createdByName: "Sam" }, null)[0]).toMatch(/^Requested — Sam \(Requestor\)/);
+  });
+  it("the chain row carries it through", () => {
+    const row = buildPurchaseChainRow({ ...pr("APPROVED"), mrfId: "m1", createdByName: "Joemel Jamero" }, { mrfRequester: mrf, canManagePO: false, namesForRole: () => [], canAct: () => false });
+    expect(row.trail[0]).toContain("Richard Ralph Martinez");
+  });
+});

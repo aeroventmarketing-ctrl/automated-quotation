@@ -930,7 +930,8 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
     const prItems = withSpecDetail(Array.isArray(pr.items) ? (pr.items as string[]) : [], boughtInProductLines);
     // Aligned by index with `items` — see PurchaseRequest.itemSkus.
     const prSkus = Array.isArray(pr.itemSkus) ? (pr.itemSkus as unknown[]).map((v) => String(v ?? "")) : [];
-    const trail = buildPurchaseTrail(pr);
+    const mrfOf = pr.mrfId ? wf.materialRequests.find((m) => m.id === pr.mrfId) : undefined;
+    const trail = buildPurchaseTrail(pr, mrfOf ? { byName: mrfOf.raisedByName, at: mrfOf.raisedAt, deptLabel: requisitionDeptLabel(mrfOf.dept), formNo: mrfOf.formNo } : null);
     const prIsDept = isDeptRequisition(pr);
     const actions = purchaseStepsFrom(status, prIsDept, isPoApproved(pr.chainLog)).map((step) => {
       const role = effectiveStepRole(step, prIsDept);

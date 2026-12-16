@@ -17,7 +17,7 @@ import { purchaseStepsFrom, isPoApproved, effectiveStepRole, isDeptRequisition, 
 import { readOrderWorkflow, requisitionDeptLabel, REQUISITION_DEPTS } from "@/lib/order-workflow";
 import { jobOrderDues, canSetPurchaseDue, type JobOrderDue } from "@/lib/job-order-due";
 import { PH_TIME_ZONE } from "@/lib/utils";
-import { buildPurchaseChainRow, buildPurchaseTrail, buildReturnViews, buildReconcileView } from "@/lib/purchase-chain-row";
+import { buildPurchaseChainRow, buildPurchaseTrail, buildReturnViews, buildReconcileView, type MrfRequester } from "@/lib/purchase-chain-row";
 import { getVoucherNoByPr } from "@/lib/purchase-voucher";
 import { canRaiseReturnAt, hasUnresolvedReturn, coercePurchaseReturns } from "@/lib/purchase-returns";
 import { canReconcileAt } from "@/lib/purchase-reconcile";
@@ -385,10 +385,15 @@ export default async function PurchasingPage({ searchParams }: { searchParams?: 
       return enriched.some((l, i) => l !== items[i]) ? { ...pr, items: enriched as unknown as typeof pr.items } : pr;
     });
     const mrfMapByQuote = new Map<string, Map<string, string>>();
+    // …and who raised each MRF — the requestor the card names (lib/purchase-chain-row).
+    const mrfRequesterByQuote = new Map<string, Map<string, MrfRequester>>();
     for (const q of quotations) {
       const wf = readOrderWorkflow(q.classification);
       mrfMapByQuote.set(q.id, new Map(wf.materialRequests.map((m) => [m.id, m.formNo])));
+      mrfRequesterByQuote.set(q.id, new Map(wf.materialRequests.map((m) => [m.id, { byName: m.raisedByName, at: m.raisedAt, deptLabel: requisitionDeptLabel(m.dept), formNo: m.formNo }])));
     }
+    const mrfRequesterOf = (qid: string | null, mrfId: string | null | undefined) =>
+      qid && mrfId ? mrfRequesterByQuote.get(qid)?.get(mrfId) ?? null : null;
     const orderLabelOf = (qid: string | null) => {
       const q = qid ? quoteById.get(qid) : undefined;
       return q ? `${q.inquiry.customer.company} · ${q.quoteNumber}` : "—";
@@ -463,7 +468,7 @@ export default async function PurchasingPage({ searchParams }: { searchParams?: 
       const anchor = members[0];
       const po = coercePurchaseOrder(anchor.po);
       const status = anchor.status as PRStatus;
-      const trail = buildPurchaseTrail(anchor);
+      const trail = buildPurchaseTrail(anchor, mrfRequesterOf(anchor.quotationId, anchor.mrfId));
       const bIsDept = isDeptRequisition(anchor);
       const actions = purchaseStepsFrom(status, bIsDept, isPoApproved(anchor.chainLog)).map((step) => {
         const role = effectiveStepRole(step, bIsDept);
@@ -563,7 +568,7 @@ export default async function PurchasingPage({ searchParams }: { searchParams?: 
         const rows = unbatched
           .filter((pr) => pr.quotationId === qid)
           .map((pr) =>
-            buildPurchaseChainRow(pr, { mrfNo: mrfNoOf(qid, pr.mrfId), canManagePO, canCancel: canCancelPr(pr), canDelete: canDeleteStatus(pr.status), namesForRole, canAct, admin, voucherNo: voucherNoByPr.get(pr.id) ?? null, canAttachCheck: canAttachCheckHere, paymentApprover: isPaymentApprover, accounting: isAccounting, givesTerms, receiveAllowed: mayReceive([pr]) }),
+            buildPurchaseChainRow(pr, { mrfNo: mrfNoOf(qid, pr.mrfId), mrfRequester: mrfRequesterOf(qid, pr.mrfId), canManagePO, canCancel: canCancelPr(pr), canDelete: canDeleteStatus(pr.status), namesForRole, canAct, admin, voucherNo: voucherNoByPr.get(pr.id) ?? null, canAttachCheck: canAttachCheckHere, paymentApprover: isPaymentApprover, accounting: isAccounting, givesTerms, receiveAllowed: mayReceive([pr]) }),
           );
         if (rows.length === 0) return null;
         const project = q.projectName ?? q.inquiry.projectName ?? "";
