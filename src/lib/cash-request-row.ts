@@ -4,6 +4,7 @@
  * (gated by the viewer's role / whether they're the requestor) and the
  * liquidation view + its permission flags.
  */
+import { BUDGET_LINE_LABEL, type BudgetLineKey } from "@/lib/budget";
 import {
   CASH_STATUS_LABEL,
   cashStepsFrom,
@@ -71,6 +72,9 @@ export interface CashRequestRow {
   number: string;
   purpose: string;
   categoryLabel: string;
+  /** The Budget category (lib/budget), or null on a request from before it. */
+  budgetKey: string | null;
+  budgetLabel: string | null;
   deptLabel: string | null;
   amount: number;
   lines: CashRequestLine[];
@@ -179,6 +183,7 @@ export function buildCashRequestRow(
     hasRole: (role: "accounting" | "payment_approver") => boolean;
     namesForActor: (actor: CashActor) => string[];
     editRecord?: CashEditRecord | null;
+    budgetLine?: BudgetLineKey | null;
   },
 ): CashRequestRow {
   const status = pr.status as CashRequestStatus;
@@ -249,6 +254,8 @@ export function buildCashRequestRow(
     number: pr.number,
     purpose: pr.purpose,
     categoryLabel: cashCategoryLabel(pr.category),
+    budgetKey: ctx.budgetLine ?? null,
+    budgetLabel: ctx.budgetLine ? BUDGET_LINE_LABEL[ctx.budgetLine] : null,
     deptLabel: pr.dept ? requisitionDeptLabel(pr.dept) : null,
     amount,
     lines: reqLines,

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { readClientDue } from "@/lib/order-client-due";
 import { isRushActive, rushDaysLeft } from "@/lib/rush-order";
 import { RushBadge } from "@/components/rush-badge";
-import { ClipboardList, Wallet, PackageX, Percent, TrendingUp, Factory, AlertTriangle, ShoppingCart, CalendarClock, CalendarRange, Coins, CalendarDays, Scale, Banknote, RotateCcw, Store, Zap } from "lucide-react";
+import { ClipboardList, Wallet, PackageX, Percent, TrendingUp, Factory, AlertTriangle, ShoppingCart, CalendarClock, CalendarRange, Coins, CalendarDays, Scale, Banknote, RotateCcw, Store, Zap, PiggyBank } from "lucide-react";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -18,6 +18,7 @@ import { installmentsDueThisMonth } from "@/lib/installments";
 import { cashRequestStatuses, loadInstallmentPlans } from "@/lib/installments-data";
 import { coerceCheckDocs } from "@/lib/voucher-check";
 import { coercePurchaseOrder, poTotals } from "@/lib/purchase-order";
+import { loadBudgetMonth } from "@/lib/budget-data";
 import { coerceReconciliation, isReconciled } from "@/lib/purchase-reconcile";
 import { saleFromClassification, isSaleConfirmed, collectedTotal } from "@/lib/sale";
 import { buildCommissions, allDeals, isPayable, commissionToday, type CommissionDeal } from "@/lib/sales-commission";
@@ -627,6 +628,8 @@ export default async function ManagementPage() {
   const instPlans = await loadInstallmentPlans();
   const instCash = await cashRequestStatuses(instPlans).catch(() => new Map<string, string>());
   const inst = installmentsDueThisMonth(instPlans, phToday, (id) => instCash.get(id) ?? null);
+  // The month's budget (lib/budget) — spending against target, for the tile.
+  const budget = await loadBudgetMonth(phToday.slice(0, 7)).then((d) => d.month).catch(() => null);
 
   // Late = past its client due date and not closed; most urgent first.
   rushRows.sort((a, b) => (a.daysLeft ?? 9999) - (b.daysLeft ?? 9999));
@@ -681,6 +684,15 @@ export default async function ManagementPage() {
       href: "/installments",
       icon: CalendarRange,
       color: inst.overdue > 0 ? "#d03b3b" : inst.count > 0 ? "#c2711a" : "#0f766e",
+    }] : []),
+    // The month's spending against its budget, and the lines over target.
+    ...(budget ? [{
+      label: "Budget this month",
+      value: budget.spendTarget > 0 ? `${Math.round((budget.spendActual / budget.spendTarget) * 100)}% used` : formatCurrency(budget.spendActual, CURRENCY),
+      caption: `${formatCurrency(budget.spendActual, CURRENCY)} of ${formatCurrency(budget.spendTarget, CURRENCY)}${budget.overLines.length ? ` · ${budget.overLines.length} line${budget.overLines.length === 1 ? "" : "s"} over` : ""}`,
+      href: "/budget",
+      icon: PiggyBank,
+      color: budget.spendActual > budget.spendTarget || budget.overLines.length > 0 ? "#d03b3b" : budget.spendActual >= budget.spendTarget * 0.9 ? "#c2711a" : "#0f766e",
     }] : []),
   ];
 

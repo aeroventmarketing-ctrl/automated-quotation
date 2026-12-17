@@ -81,4 +81,8 @@ describe("the printed voucher is out of date", () => {
     expect(voucherNeedsReprint({ history: [edit("2026-12-15T03:00:00.000Z", "amount")], printedAt: null }, null, "SUBMITTED")).toBe(false);
     expect(voucherNeedsReprint({ history: [edit("2026-12-15T03:00:00.000Z", "amount")], printedAt: null }, voucherAt, "REJECTED")).toBe(false);
   });
+  it("records a change of Budget category", () => {
+    const d = { purpose: "Fuel", categoryLabel: "Cash advance", budgetLabel: "", deptLabel: "Office", amount: 100, lines: [], note: "" };
+    expect(diffCashDetails(d, { ...d, budgetLabel: "Logistics & transportation" })).toEqual([{ field: "budget", from: "—", to: "Logistics & transportation" }]);
+  });
 });

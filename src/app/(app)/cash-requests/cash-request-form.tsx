@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { CASH_CATEGORIES } from "@/lib/cash-request";
+import { CASH_CATEGORIES, CASH_TYPE_KEYS } from "@/lib/cash-request";
+import { BudgetCategorySelect, type BudgetUsage } from "./budget-usage";
 import { createCashRequest } from "./actions";
 
 interface Line { description: string; amount: string }
@@ -14,7 +15,9 @@ const peso = (n: number) => "₱" + new Intl.NumberFormat("en-PH", { minimumFrac
 const num = (s: string) => Number(String(s ?? "").replace(/,/g, "").trim()) || 0;
 
 /** Raise a cash request — general money request (advance / reimbursement / expense). */
-export function CashRequestForm({ fixedDept, selectableDepts }: { fixedDept: { key: string; label: string }; selectableDepts?: { key: string; label: string }[] }) {
+const TYPES = CASH_CATEGORIES.filter((c) => CASH_TYPE_KEYS.includes(c.key));
+
+export function CashRequestForm({ fixedDept, selectableDepts, usage }: { fixedDept: { key: string; label: string }; selectableDepts?: { key: string; label: string }[]; usage?: BudgetUsage | null }) {
   const router = useRouter();
   // Plant Manager: choose any production department. Everyone else: fixed.
   // Default to the requestor's OWN department when it's a selectable option
@@ -23,7 +26,8 @@ export function CashRequestForm({ fixedDept, selectableDepts }: { fixedDept: { k
     selectableDepts?.some((d) => d.key === fixedDept.key) ? fixedDept.key : (selectableDepts?.[0]?.key ?? fixedDept.key),
   );
   const [purpose, setPurpose] = useState("");
-  const [category, setCategory] = useState<string>(CASH_CATEGORIES[0].key);
+  const [category, setCategory] = useState<string>(TYPES[0].key);
+  const [budgetLine, setBudgetLine] = useState("");
   const [amount, setAmount] = useState("");
   const [lines, setLines] = useState<Line[]>([emptyLine()]);
   const [note, setNote] = useState("");
@@ -45,13 +49,14 @@ export function CashRequestForm({ fixedDept, selectableDepts }: { fixedDept: { k
       await createCashRequest({
         purpose,
         category,
+        budgetLine,
         // Requestor's own department (server-enforced); Plant Manager picks a line.
         dept,
         amount: amount.trim() !== "" ? amount : undefined,
         lines: lines.filter((l) => l.description.trim() !== "" || l.amount.trim() !== ""),
         note,
       });
-      setPurpose(""); setCategory(CASH_CATEGORIES[0].key); setAmount(""); setLines([emptyLine()]); setNote("");
+      setPurpose(""); setCategory(TYPES[0].key); setBudgetLine(""); setAmount(""); setLines([emptyLine()]); setNote("");
       setMsg("Cash request submitted.");
       router.refresh();
     } catch (e) {
@@ -65,7 +70,7 @@ export function CashRequestForm({ fixedDept, selectableDepts }: { fixedDept: { k
     <Card>
       <CardHeader className="pb-2"><CardTitle className="text-sm">New cash request</CardTitle></CardHeader>
       <CardContent className="space-y-3">
-        <p className="text-xs text-muted-foreground">Request cash from Accounting — a cash advance, reimbursement or expense. Accounting prepares a voucher, the Approver approves &amp; releases the cash, then Accounting hands it to you. You liquidate it afterwards with receipts.</p>
+        <p className="text-xs text-muted-foreground">Request cash from Accounting — a cash advance, reimbursement or petty cash — and say what it is spent on (its Budget category). Accounting prepares a voucher, the Approver approves &amp; releases the cash, then Accounting hands it to you. You liquidate it afterwards with receipts.</p>
 
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="space-y-1 text-sm">
@@ -74,9 +79,13 @@ export function CashRequestForm({ fixedDept, selectableDepts }: { fixedDept: { k
           </label>
           <label className="space-y-1 text-sm">
             <span className="text-xs text-muted-foreground">Type</span>
-            <select value={category} onChange={(e) => setCategory(e.target.value)} className="h-9 w-full rounded-md border bg-background px-2 text-sm">
-              {CASH_CATEGORIES.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+            <select value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Type" className="h-9 w-full rounded-md border bg-background px-2 text-sm">
+              {TYPES.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
             </select>
+          </label>
+          <label className="space-y-1 text-sm">
+            <span className="text-xs text-muted-foreground">Budget category — what the money is spent on</span>
+            <BudgetCategorySelect value={budgetLine} onChange={setBudgetLine} usage={usage} amount={effectiveAmount} />
           </label>
           <label className="space-y-1 text-sm">
             <span className="text-xs text-muted-foreground">Department</span>
@@ -132,7 +141,7 @@ export function CashRequestForm({ fixedDept, selectableDepts }: { fixedDept: { k
         <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)" className="h-9" />
 
         <div className="flex flex-wrap items-center gap-3">
-          <Button size="sm" disabled={busy || purpose.trim() === "" || effectiveAmount <= 0} onClick={submit}>
+          <Button size="sm" disabled={busy || purpose.trim() === "" || effectiveAmount <= 0 || !budgetLine} onClick={submit}>
             {busy ? "Submitting…" : `Request ${effectiveAmount > 0 ? peso(effectiveAmount) : "cash"}`}
           </Button>
           {msg && <span className="text-xs text-emerald-600">{msg}</span>}
