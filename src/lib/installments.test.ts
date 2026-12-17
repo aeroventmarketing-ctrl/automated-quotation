@@ -84,7 +84,7 @@ describe("the plan's totals", () => {
     id: "p1", supplier: "ACME Machinery", description: "CNC plasma cutter", po: null,
     total: 130000, downPayment: 10000, downPaymentYMD: "2026-12-15",
     months: sched({ total: 130000, downPayment: 10000, months: 12 }),
-    createdBy: { byName: "Rey Gil", at: "" }, cancelled: null, history: [],
+    createdBy: { byName: "Rey Gil", at: "" }, cancelled: null, history: [], budgetLine: "loans",
   };
   it("counts the down payment and cleared months as paid; extras add to the balance", () => {
     plan.months[0].cleared = { on: "2027-01-15", byName: "Rey Gil", at: "" };
@@ -120,7 +120,7 @@ describe("on the check register", () => {
   months[2].checkNo = ""; // month 3's cheque not written yet
   const plan: InstallmentPlan = {
     id: "p2", supplier: "ACME", description: "Truck", po: null, total: 30000, downPayment: 0, downPaymentYMD: null,
-    months, createdBy: { byName: "Rey Gil", at: "" }, cancelled: null, history: [],
+    months, createdBy: { byName: "Rey Gil", at: "" }, cancelled: null, history: [], budgetLine: "loans",
   };
   it("lists uncleared PDCs; counts only issued ones, due/overdue as first priority", () => {
     months[0].cleared = { on: "2027-01-15", byName: "Rey Gil", at: "" };
@@ -138,7 +138,7 @@ describe("reminders", () => {
   const mk = (mode: "pdc" | "cash", firstCheckNo?: string): InstallmentPlan => {
     const r = buildSchedule({ total: 40000, downPayment: 0, months: 4, firstDueYMD: "2027-01-10", mode, bank: "BDO", firstCheckNo });
     if (typeof r === "string") throw new Error(r);
-    return { id: mode, supplier: "ACME", description: "", po: null, total: 40000, downPayment: 0, downPaymentYMD: null, months: r, createdBy: { byName: "", at: "" }, cancelled: null, history: [] };
+    return { id: mode, supplier: "ACME", description: "", po: null, total: 40000, downPayment: 0, downPaymentYMD: null, months: r, createdBy: { byName: "", at: "" }, cancelled: null, history: [], budgetLine: "loans" };
   };
 
   it("asks for unwritten cheques within 30 days, and flags a written one clearing within 7", () => {
@@ -172,7 +172,7 @@ describe("the ledger", () => {
     r[0].cleared = { on: "2027-01-16", byName: "Rey Gil", at: "" };
     r[1].moves = [{ from: "2027-02-15", to: "2027-02-25", reason: "Insufficient funds", byName: "Rey Gil", at: "" }];
     r[1].dueYMD = "2027-02-25";
-    const p: InstallmentPlan = { id: "x", supplier: "ACME", description: "Cutter", po: { prId: "pr", poNumber: "PO-1" }, total: 30000, downPayment: 10000, downPaymentYMD: "2026-12-01", months: r, createdBy: { byName: "", at: "" }, cancelled: null, history: [] };
+    const p: InstallmentPlan = { id: "x", supplier: "ACME", description: "Cutter", po: { prId: "pr", poNumber: "PO-1" }, total: 30000, downPayment: 10000, downPaymentYMD: "2026-12-01", months: r, createdBy: { byName: "", at: "" }, cancelled: null, history: [], budgetLine: "loans" };
     const rows = ledgerRows(p, "2027-02-01", () => ({ status: null, releasedYMD: null }));
     expect(rows.map((x) => [x.line, x.paidBy, x.status, x.paidOn, x.paid, x.remarks])).toEqual([
       ["Down payment", "", "Paid", "2026-12-01", 10000, ""],
@@ -186,7 +186,7 @@ describe("cash months recorded paid by hand", () => {
   const mk = (): InstallmentPlan => {
     const r = buildSchedule({ total: 30000, downPayment: 0, months: 3, firstDueYMD: "2026-10-10", mode: "cash" });
     if (typeof r === "string") throw new Error(r);
-    return { id: "c", supplier: "Metro", description: "", po: null, total: 30000, downPayment: 0, downPaymentYMD: null, months: r, createdBy: { byName: "", at: "" }, cancelled: null, history: [] };
+    return { id: "c", supplier: "Metro", description: "", po: null, total: 30000, downPayment: 0, downPaymentYMD: null, months: r, createdBy: { byName: "", at: "" }, cancelled: null, history: [], budgetLine: "loans" };
   };
   it("count as paid, show in the ledger, and leave the balance", () => {
     const p = mk();

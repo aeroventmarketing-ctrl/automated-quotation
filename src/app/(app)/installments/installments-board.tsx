@@ -9,9 +9,10 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import { buildSchedule, MAX_MONTHS, MIN_MONTHS, MONTH_STATE_LABEL, type InstallmentMonth, type InstallmentPlan, type MonthState, type PayMode, type PlanSummary } from "@/lib/installments";
 import { uploadDocument } from "@/lib/client-upload";
+import { commitmentsByMonth, monthsOverCeiling, ymLabel, type CommitmentMonth, type PlanCommitment } from "@/lib/budget";
 import {
   attachInstallmentPhotos, removeInstallmentPhoto, markCashMonthsPaid, unmarkCashMonthPaid, cancelInstallmentPlan, clearInstallmentCheque, createInstallmentPlan, deleteInstallmentPlan, moveInstallmentCheque,
-  requestInstallmentCash, setChequeRun, unclearInstallmentCheque, updateInstallmentMonth,
+  requestInstallmentCash, setChequeRun, setInstallmentBudgetLine, unclearInstallmentCheque, updateInstallmentMonth,
 } from "./actions";
 
 export interface MonthView extends InstallmentMonth { due: number; state: MonthState; cashStatus: string | null }
@@ -41,8 +42,10 @@ async function run(fn: () => Promise<Result>): Promise<string | null> {
 
 type Tab = "active" | "completed" | "cancelled";
 
-export function InstallmentsBoard({ plans, canKeep, admin, todayYMD, suppliers, pos, focusId }: {
+export function InstallmentsBoard({ plans, canKeep, admin, todayYMD, suppliers, pos, focusId, ceiling }: {
   plans: PlanView[];
+  /** The monthly ceiling for loans & installments — the budget's Loans target (lib/budget). */
+  ceiling: number;
   canKeep: boolean;
   admin: boolean;
   todayYMD: string;
@@ -61,15 +64,50 @@ export function InstallmentsBoard({ plans, canKeep, admin, todayYMD, suppliers, 
     overdueAmount: active.reduce((s, p) => s + p.summary.overdueAmount, 0),
   };
   const shown = plans.filter((p) => bucket(p) === tab);
+  const commitments = useMemo(() => plans.map(toCommitment), [plans]);
+  const thisYm = todayYMD.slice(0, 7);
+  const year = useMemo(() => commitmentsByMonth(commitments, thisYm, 12), [commitments, thisYm]);
+  const now = year[0];
+  const [showChart, setShowChart] = useState(false);
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
         <Tile label="Active plans" value={String(active.length)} />
         <Tile label="Balance to pay" value={peso(totals.balance)} />
         <Tile label="Due in 30 days" value={peso(totals.dueIn30)} hint="incl. anything overdue" />
         <Tile label="Overdue" value={totals.overdue ? `${totals.overdue} · ${peso(totals.overdueAmount)}` : "None"} tone={totals.overdue ? "red" : undefined} />
+        <Tile
+          label="This month vs ceiling"
+          value={peso(now.total)}
+          hint={`of the ${peso(ceiling)} ceiling${ceiling > 0 ? ` · ${Math.round((now.total / ceiling) * 100)}%` : ""} · Loans-line plans`}
+          tone={now.total > ceiling + 0.005 ? "red" : undefined}
+        />
       </div>
+
+      <Card>
+        <CardContent className="space-y-2 pt-4 text-sm">
+          <button type="button" onClick={() => setShowChart((o) => !o)} className="flex w-full items-center justify-between gap-2 text-left">
+            <span className="flex items-center gap-1 font-semibold">
+              {showChart ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+              Next 12 months — commitments vs the {peso(ceiling)} ceiling
+            </span>
+            <span className={`text-xs ${monthsOverCeiling(year, ceiling).length ? "font-semibold text-red-600" : "text-muted-foreground"}`}>
+              {monthsOverCeiling(year, ceiling).length ? `Over in ${monthsOverCeiling(year, ceiling).length} month${monthsOverCeiling(year, ceiling).length === 1 ? "" : "s"}` : "Within the ceiling every month"}
+            </span>
+          </button>
+          {showChart && (
+            <>
+              <CommitmentChart months={year} ceiling={ceiling} />
+              <p className="text-[11px] text-muted-foreground">
+                What the plans counted on the Loans line are due to pay each month (cheques and cash alike, paid or not). Plans counted on
+                Materials, and cancelled plans, are left out. The ceiling is the Loans target on the{" "}
+                <Link href="/budget" className="text-primary hover:underline">Budget</Link> page.
+              </p>
+            </>
+          )}
+        </CardContent>
+      </Card>
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-2">
@@ -89,7 +127,7 @@ export function InstallmentsBoard({ plans, canKeep, admin, todayYMD, suppliers, 
         </div>
       </div>
 
-      {creating && <NewPlanForm suppliers={suppliers} pos={pos} onDone={() => setCreating(false)} />}
+      {creating && <NewPlanForm suppliers={suppliers} pos={pos} commitments={commitments} ceiling={ceiling} todayYMD={todayYMD} onDone={() => setCreating(false)} />}
 
       {shown.length === 0 ? (
         <Card><CardContent className="py-8 text-center text-sm text-muted-foreground">
@@ -126,9 +164,62 @@ function Tile({ label, value, hint, tone }: { label: string; value: string; hint
   );
 }
 
+const toCommitment = (p: PlanView): PlanCommitment => ({
+  id: p.id,
+  label: p.supplier || p.description || "Plan",
+  budgetLine: p.budgetLine,
+  cancelled: !!p.cancelled,
+  months: p.months.map((m) => ({ dueYMD: m.dueYMD, amount: m.due })),
+});
+
+const short = (n: number) => (n >= 1_000_000 ? `₱${(n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1)}M` : n >= 1000 ? `₱${Math.round(n / 1000)}k` : `₱${Math.round(n)}`);
+
+/** Month by month, what the Loans-line plans are due to pay, against the ceiling (dashed). A proposed plan shows hatched. */
+function CommitmentChart({ months, ceiling }: { months: CommitmentMonth[]; ceiling: number }) {
+  const top = Math.max(ceiling, ...months.map((m) => m.total), 1) * 1.1;
+  const line = ceiling > 0 ? (ceiling / top) * 100 : null;
+  return (
+    <div className="space-y-1" role="img" aria-label={`Monthly commitments against the ${peso(ceiling)} ceiling`}>
+      <div className="relative flex h-40 items-end gap-1 border-b pt-4">
+        {line !== null && (
+          <div className="pointer-events-none absolute inset-x-0 border-t-2 border-dashed border-foreground/60" style={{ bottom: `${line}%` }}>
+            <span className="absolute -top-4 right-0 bg-background px-1 text-[10px] text-muted-foreground">{short(ceiling)} ceiling</span>
+          </div>
+        )}
+        {months.map((m) => {
+          const over = m.total > ceiling + 0.005;
+          const base = m.total - m.proposed;
+          return (
+            <div key={m.ym} className="flex h-full min-w-0 flex-1 flex-col justify-end" title={`${ymLabel(m.ym)}: ${peso(m.total)}${m.proposed ? ` (incl. ${peso(m.proposed)} proposed)` : ""}${m.byPlan.length ? ` — ${m.byPlan.map((x) => `${x.label} ${peso(x.amount)}`).join(", ")}` : ""}`}>
+              <div className={`text-center text-[9px] tabular-nums ${over ? "font-semibold text-red-600" : "text-muted-foreground"}`}>{m.total > 0 ? short(m.total) : ""}</div>
+              {m.proposed > 0 && (
+                <div
+                  className="w-full rounded-t-sm border border-b-0 border-violet-500"
+                  style={{ height: `${(m.proposed / top) * 100}%`, backgroundImage: "repeating-linear-gradient(45deg, rgb(139 92 246 / .55) 0 3px, transparent 3px 6px)" }}
+                />
+              )}
+              {base > 0 && <div className={`w-full ${m.proposed > 0 ? "" : "rounded-t-sm"} ${over && m.proposed === 0 ? "bg-red-500" : "bg-sky-600"}`} style={{ height: `${(base / top) * 100}%` }} />}
+            </div>
+          );
+        })}
+      </div>
+      <div className="flex gap-1">
+        {months.map((m) => <div key={m.ym} className="min-w-0 flex-1 truncate text-center text-[10px] text-muted-foreground">{ymLabel(m.ym, true).split(" ")[0]}</div>)}
+      </div>
+    </div>
+  );
+}
+
 // --- Set up a plan ---------------------------------------------------------------------
 
-function NewPlanForm({ suppliers, pos, onDone }: { suppliers: string[]; pos: { id: string; poNumber: string; supplier: string }[]; onDone: () => void }) {
+function NewPlanForm({ suppliers, pos, commitments, ceiling, todayYMD, onDone }: {
+  suppliers: string[];
+  pos: { id: string; poNumber: string; supplier: string }[];
+  commitments: PlanCommitment[];
+  ceiling: number;
+  todayYMD: string;
+  onDone: () => void;
+}) {
   const router = useRouter();
   const [supplier, setSupplier] = useState("");
   const [description, setDescription] = useState("");
@@ -141,6 +232,7 @@ function NewPlanForm({ suppliers, pos, onDone }: { suppliers: string[]; pos: { i
   const [mode, setMode] = useState<PayMode>("pdc");
   const [bank, setBank] = useState("");
   const [firstCheck, setFirstCheck] = useState("");
+  const [budgetLine, setBudgetLine] = useState<"loans" | "materials">("loans");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const n = (s: string) => Number(s.replace(/,/g, "")) || 0;
@@ -149,6 +241,16 @@ function NewPlanForm({ suppliers, pos, onDone }: { suppliers: string[]; pos: { i
     const r = buildSchedule({ total: n(total), downPayment: n(down), months: Number(months), firstDueYMD: firstDue, mode, bank, firstCheckNo: firstCheck });
     return typeof r === "string" ? null : r;
   }, [total, down, months, firstDue, mode, bank, firstCheck]);
+
+  // Affordability (lib/budget): the plan on top of what the Loans-line plans already
+  // owe, month by month, against the ceiling. A warning only — Save still works.
+  const fit = useMemo(() => {
+    if (!preview || budgetLine !== "loans") return null;
+    const proposed = preview.map((m) => ({ dueYMD: m.dueYMD, amount: m.amount }));
+    const from = preview[0].dueYMD.slice(0, 7) < todayYMD.slice(0, 7) ? preview[0].dueYMD.slice(0, 7) : todayYMD.slice(0, 7);
+    const span = commitmentsByMonth(commitments, preview[0].dueYMD.slice(0, 7), preview.length, proposed);
+    return { chart: commitmentsByMonth(commitments, from, 12, proposed), over: monthsOverCeiling(span, ceiling) };
+  }, [preview, budgetLine, commitments, ceiling, todayYMD]);
 
   function pickPo(id: string) {
     setPrId(id);
@@ -160,7 +262,7 @@ function NewPlanForm({ suppliers, pos, onDone }: { suppliers: string[]; pos: { i
     setBusy(true);
     setErr(null);
     const e = await run(() => createInstallmentPlan({
-      supplier, description, prId: prId || null, total, downPayment: down, downPaymentYMD: downYMD, months: Number(months), firstDueYMD: firstDue, mode, bank, firstCheckNo: firstCheck,
+      supplier, description, prId: prId || null, total, downPayment: down, downPaymentYMD: downYMD, months: Number(months), firstDueYMD: firstDue, mode, bank, firstCheckNo: firstCheck, budgetLine,
     }));
     setBusy(false);
     if (e) return setErr(e);
@@ -174,13 +276,20 @@ function NewPlanForm({ suppliers, pos, onDone }: { suppliers: string[]; pos: { i
         <div className="font-semibold">New installment plan</div>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="space-y-1">
-            <span className="text-xs text-muted-foreground">Supplier</span>
-            <Input list="installment-suppliers" value={supplier} onChange={(e) => setSupplier(e.target.value)} placeholder="Supplier name" />
+            <span className="text-xs text-muted-foreground">Supplier / lender</span>
+            <Input list="installment-suppliers" value={supplier} onChange={(e) => setSupplier(e.target.value)} placeholder="Supplier, or the bank for a loan" />
             <datalist id="installment-suppliers">{suppliers.map((s) => <option key={s} value={s} />)}</datalist>
           </label>
           <label className="space-y-1">
-            <span className="text-xs text-muted-foreground">What was bought</span>
-            <Input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="e.g. CNC plasma cutter, delivery truck" />
+            <span className="text-xs text-muted-foreground">What was bought / what the loan is for</span>
+            <Input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="e.g. CNC plasma cutter, delivery truck, working-capital loan" />
+          </label>
+          <label className="space-y-1 sm:col-span-2">
+            <span className="text-xs text-muted-foreground">Budget line — where its payments count</span>
+            <select value={budgetLine} onChange={(e) => setBudgetLine(e.target.value === "materials" ? "materials" : "loans")} aria-label="Budget line" className="h-9 w-full rounded-md border bg-background px-2 text-sm">
+              <option value="loans">Loans &amp; supplier installments — against the {peso(ceiling)} monthly ceiling</option>
+              <option value="materials">Materials &amp; direct production — a materials buy paid in parts</option>
+            </select>
           </label>
           <label className="space-y-1 sm:col-span-2">
             <span className="text-xs text-muted-foreground">Purchase order (optional — leave blank for a purchase made outside the system)</span>
@@ -240,6 +349,19 @@ function NewPlanForm({ suppliers, pos, onDone }: { suppliers: string[]; pos: { i
             {mode === "pdc" && preview[0].checkNo && <> · cheques {preview[0].checkNo} – {preview[preview.length - 1].checkNo}</>}
           </div>
         )}
+        {fit && (
+          <div className={`space-y-2 rounded-md border p-2 text-xs ${fit.over.length ? "border-amber-400 bg-amber-50/60 dark:border-amber-800 dark:bg-amber-950/30" : "border-emerald-300 bg-emerald-50/50 dark:border-emerald-900 dark:bg-emerald-950/30"}`} data-testid="affordability">
+            <div className={`font-semibold ${fit.over.length ? "text-amber-800 dark:text-amber-300" : "text-emerald-800 dark:text-emerald-300"}`}>
+              {fit.over.length
+                ? `Over the ${peso(ceiling)} ceiling in ${fit.over.length} month${fit.over.length === 1 ? "" : "s"} — ${fit.over.slice(0, 4).map((m) => `${ymLabel(m.ym, true)} ${peso(m.total)}`).join(", ")}${fit.over.length > 4 ? ", …" : ""}`
+                : `Fits within the ${peso(ceiling)} ceiling every month of the plan`}
+            </div>
+            {fit.over.length > 0 && (
+              <div className="text-muted-foreground">A warning only — Save plan still works. Starting later, more months or a smaller instalment keeps it within the ceiling.</div>
+            )}
+            <CommitmentChart months={fit.chart} ceiling={ceiling} />
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" disabled={busy || !preview || !supplier.trim()} onClick={save}>{busy ? "Saving…" : "Save plan"}</Button>
           <Button size="sm" variant="outline" disabled={busy} onClick={onDone}>Cancel</Button>
@@ -285,6 +407,7 @@ function PlanCard({ p, canKeep, admin, todayYMD, startOpen }: { p: PlanView; can
               {p.description || "—"}
               {p.po && <> · <Link href={`/purchasing/po/${p.po.prId}`} className="text-primary hover:underline" onClick={(e) => e.stopPropagation()}>{p.po.poNumber}</Link></>}
               {" · "}{s.monthsPaid} of {p.months.length} months paid
+              {" · "}<span className={p.budgetLine === "materials" ? "" : "text-sky-700 dark:text-sky-400"}>{p.budgetLine === "materials" ? "Materials" : "Loans ceiling"}</span>
             </div>
           </div>
           <div className="text-right">
@@ -365,6 +488,17 @@ function PlanCard({ p, canKeep, admin, todayYMD, startOpen }: { p: PlanView; can
                         return attachInstallmentPhotos(p.id, items);
                       });
                     }} />
+                </label>
+              )}
+              {live && (
+                <label className="inline-flex items-center gap-1">
+                  <span className="text-muted-foreground">Counts on</span>
+                  <select aria-label="Budget line" value={p.budgetLine} disabled={busy}
+                    onChange={(e) => act(() => setInstallmentBudgetLine(p.id, e.target.value))}
+                    className="h-6 rounded border bg-background px-1 text-xs">
+                    <option value="loans">Loans ceiling</option>
+                    <option value="materials">Materials</option>
+                  </select>
                 </label>
               )}
               <button type="button" onClick={() => setShowHistory((o) => !o)} className="font-medium text-primary hover:underline">History ({p.history.length})</button>

@@ -63,6 +63,12 @@ export interface InstallmentPlan {
   createdBy: Stamp;
   cancelled: (Stamp & { reason: string }) | null;
   history: { at: string; byName: string; text: string }[];
+  /**
+   * The budget line its payments count on (lib/budget): "loans" — against the
+   * loans & installments ceiling (the default, bank loans too) — or "materials"
+   * when the purchase is better read as a materials buy.
+   */
+  budgetLine: "loans" | "materials";
 }
 
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
@@ -189,6 +195,7 @@ export function coercePlan(v: unknown): InstallmentPlan | null {
     history: Array.isArray(o.history)
       ? (o.history as Record<string, unknown>[]).filter((h) => h && typeof h === "object" && str(h.text)).map((h) => ({ at: str(h.at), byName: str(h.byName), text: str(h.text) }))
       : [],
+    budgetLine: o.budgetLine === "materials" ? "materials" : "loans",
   };
 }
 

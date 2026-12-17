@@ -8,6 +8,7 @@ import { coercePurchaseOrder } from "@/lib/purchase-order";
 import { getSuppliers } from "@/lib/suppliers";
 import { canKeepInstallments, canSeeInstallments, cashLinkOf, monthDue, monthState, planSummary } from "@/lib/installments";
 import { cashRequestStatuses, loadInstallmentPlans } from "@/lib/installments-data";
+import { loadBudgetMonth, loadTargets } from "@/lib/budget-data";
 import { InstallmentsBoard, type PlanView } from "./installments-board";
 
 export const dynamic = "force-dynamic";
@@ -52,6 +53,7 @@ export default async function InstallmentsPage({ searchParams }: { searchParams?
       downPaymentYMD: p.downPaymentYMD,
       createdBy: p.createdBy,
       cancelled: p.cancelled,
+      budgetLine: p.budgetLine,
       history: [...p.history].reverse(),
       summary: s,
       months: p.months.map((m) => {
@@ -60,6 +62,12 @@ export default async function InstallmentsPage({ searchParams }: { searchParams?
       }),
     };
   });
+
+  // The monthly ceiling for loans & installments: the budget's Loans target (lib/budget).
+  const loansTarget = (await loadTargets()).targets.loans;
+  const ceiling = loansTarget.basis === "fixed"
+    ? loansTarget.value
+    : await loadBudgetMonth(todayYMD.slice(0, 7)).then((d) => d.month.rows.find((r) => r.key === "loans")?.target ?? 0).catch(() => 0);
 
   // For the set-up form only: the saved suppliers and recent POs to link.
   const [suppliers, poRows] = canKeep
@@ -81,8 +89,9 @@ export default async function InstallmentsPage({ searchParams }: { searchParams?
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Supplier installments</h1>
         <p className="text-sm text-muted-foreground">
-          Purchases paid by monthly amortization — by post-dated cheque, or in cash through a Cash Request. Each
-          plan&apos;s cheques also show in Check Monitoring and count in its cash position.
+          Purchases and bank loans paid by monthly amortization — by post-dated cheque, or in cash through a Cash
+          Request. Each plan&apos;s cheques also show in Check Monitoring and count in its cash position, and its
+          payments count on the <a href="/budget" className="text-primary hover:underline">Budget</a>.
         </p>
       </div>
       <InstallmentsBoard
@@ -93,6 +102,7 @@ export default async function InstallmentsPage({ searchParams }: { searchParams?
         suppliers={suppliers.map((s) => s.company).filter(Boolean)}
         pos={pos}
         focusId={sp?.id ?? null}
+        ceiling={ceiling}
       />
     </div>
   );

@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { History, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { CASH_CATEGORIES } from "@/lib/cash-request";
+import { CASH_CATEGORIES, CASH_TYPE_KEYS } from "@/lib/cash-request";
+import { BudgetCategorySelect, type BudgetUsage } from "./budget-usage";
 import { REQUISITION_DEPTS } from "@/lib/order-workflow";
 import type { CashRequestRow } from "@/lib/cash-request-row";
 import { editCashRequest } from "./actions";
@@ -20,10 +21,11 @@ type Line = { description: string; amount: string };
  * department, amount, breakdown and note. The status doesn't move; every save is
  * written to the request's edit history.
  */
-export function CashRequestEditor({ r, onDone }: { r: CashRequestRow; onDone: () => void }) {
+export function CashRequestEditor({ r, onDone, usage }: { r: CashRequestRow; onDone: () => void; usage?: BudgetUsage | null }) {
   const router = useRouter();
   const [purpose, setPurpose] = useState(r.purpose);
   const [category, setCategory] = useState(r.categoryKey);
+  const [budgetLine, setBudgetLine] = useState(r.budgetKey ?? "");
   const [dept, setDept] = useState(r.deptKey ?? "");
   const [lines, setLines] = useState<Line[]>(r.lines.map((l) => ({ description: l.description, amount: String(l.amount) })));
   // With a breakdown the amount follows its total unless typed over.
@@ -39,7 +41,7 @@ export function CashRequestEditor({ r, onDone }: { r: CashRequestRow; onDone: ()
   async function save() {
     setBusy(true);
     setErr(null);
-    const res = await editCashRequest(r.id, { purpose, category, dept: dept || null, amount, lines, note }).catch((e) => ({ ok: false as const, error: e instanceof Error ? e.message : "Couldn't save." }));
+    const res = await editCashRequest(r.id, { purpose, category, budgetLine: budgetLine || undefined, dept: dept || null, amount, lines, note }).catch((e) => ({ ok: false as const, error: e instanceof Error ? e.message : "Couldn't save." }));
     setBusy(false);
     if (!res.ok) return setErr(res.error);
     onDone();
@@ -57,8 +59,12 @@ export function CashRequestEditor({ r, onDone }: { r: CashRequestRow; onDone: ()
         <label className="space-y-1 text-xs">
           <span className="text-muted-foreground">Type</span>
           <select value={category} onChange={(e) => setCategory(e.target.value)} className="h-8 w-full rounded-md border bg-background px-2 text-sm">
-            {CASH_CATEGORIES.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+            {CASH_CATEGORIES.filter((c) => CASH_TYPE_KEYS.includes(c.key) || c.key === r.categoryKey).map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
           </select>
+        </label>
+        <label className="space-y-1 text-xs">
+          <span className="text-muted-foreground">Budget category</span>
+          <BudgetCategorySelect value={budgetLine} onChange={setBudgetLine} usage={usage} amount={effective} alreadyCounted={r.status === "PENDING_APPROVAL" || r.status === "SUBMITTED" || r.status === "VOUCHER_READY" ? 0 : r.budgetKey === budgetLine ? effective : 0} className="h-8" required={false} />
         </label>
         <label className="space-y-1 text-xs">
           <span className="text-muted-foreground">Department</span>

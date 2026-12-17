@@ -15,6 +15,8 @@ import {
   type InstallmentMonth, type InstallmentPlan, type PayMode,
 } from "@/lib/installments";
 import { createPlanRow, loadInstallmentPlan, savePlanIfUnchanged } from "@/lib/installments-data";
+import { setCashBudgetLine } from "@/lib/budget-data";
+import { BUDGET_LINE_LABEL } from "@/lib/budget";
 
 type Keeper = { id: string; name: string; admin: boolean };
 
@@ -33,7 +35,7 @@ const num = (v: unknown) => { const n = Number(String(v ?? "").replace(/,/g, "")
 const label = (p: InstallmentPlan) => `${p.supplier}${p.description ? ` — ${p.description}` : ""}`;
 
 function revalidate() {
-  for (const path of ["/installments", "/checks", "/cash-requests", "/management"]) revalidatePath(path);
+  for (const path of ["/installments", "/checks", "/cash-requests", "/management", "/budget"]) revalidatePath(path);
 }
 
 /** Load a plan, apply `change`, save guarded; history + Activity log. */
@@ -79,11 +81,13 @@ export async function createInstallmentPlan(input: {
   mode: PayMode;
   bank?: string;
   firstCheckNo?: string;
+  /** "loans" (default — counts against the loans & installments ceiling) or "materials". */
+  budgetLine?: string;
 }): Promise<ActionResult & { id?: string }> {
   const who = await keeper();
   if (typeof who === "string") return refuse(who);
   const supplier = (input.supplier ?? "").trim();
-  if (!supplier) return refuse("Enter the supplier.");
+  if (!supplier) return refuse("Enter the supplier or lender.");
   const total = round2(num(input.total));
   const downPayment = input.downPayment?.trim() ? round2(num(input.downPayment)) : 0;
   if (!Number.isFinite(total) || !Number.isFinite(downPayment)) return refuse("Check the amounts.");
@@ -111,6 +115,7 @@ export async function createInstallmentPlan(input: {
     months,
     createdBy: { byName: who.name, at },
     cancelled: null,
+    budgetLine: input.budgetLine === "materials" ? "materials" : "loans",
     history: [{ at, byName: who.name, text: `Plan set up: ${peso(total)}${downPayment ? `, ${peso(downPayment)} down` : ""}, ${months.length} months of ${peso(months[0].amount)} by ${mode === "pdc" ? "PDC" : "cash"} from ${months[0].dueYMD}` }],
   };
   await createPlanRow(plan);
@@ -273,6 +278,8 @@ export async function requestInstallmentCash(planId: string, n: number): Promise
           note: `Supplier installment${p.po ? ` · ${p.po.poNumber}` : ""}`,
         },
       });
+      // Its budget category: the plan's line (lib/budget).
+      await setCashBudgetLine(cr.id, p.budgetLine, who.name, tx);
       return { id: cr.id, number };
     });
     m.cashRequestId = created!.id;
@@ -287,6 +294,19 @@ export async function requestInstallmentCash(planId: string, n: number): Promise
 }
 
 // --- The whole plan --------------------------------------------------------------------
+
+/** Which budget line the plan's payments count on: the loans ceiling, or materials. */
+export async function setInstallmentBudgetLine(planId: string, line: string): Promise<ActionResult> {
+  const next: "loans" | "materials" = line === "materials" ? "materials" : "loans";
+  return mutate(planId, async (p, who) => {
+    if (p.budgetLine === next) return "Nothing changed.";
+    p.budgetLine = next;
+    // Its Cash Requests follow, so the budget reads them on the same line.
+    const ids = p.months.map((m) => m.cashRequestId).filter((x): x is string => !!x);
+    for (const id of ids) await setCashBudgetLine(id, next, who.name);
+    return { plan: p, text: `Budget line: ${BUDGET_LINE_LABEL[next]}` };
+  });
+}
 
 export async function cancelInstallmentPlan(planId: string, reason: string): Promise<ActionResult> {
   return mutate(planId, (p, who) => {

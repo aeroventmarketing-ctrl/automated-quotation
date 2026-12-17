@@ -28,7 +28,7 @@
 import { prisma } from "@/lib/db";
 
 /** What a page watches. Each is one or more tables it is built from. */
-export type ChangeScope = "orders" | "order-detail" | "purchasing" | "checks" | "requisitions" | "cash-requests" | "installments" | "calendar" | "my-dashboard" | "management" | "approvals" | "quotation-detail";
+export type ChangeScope = "orders" | "order-detail" | "purchasing" | "checks" | "requisitions" | "cash-requests" | "installments" | "budget" | "calendar" | "my-dashboard" | "management" | "approvals" | "quotation-detail";
 
 /**
  * The token could not be read, so the caller should behave as it did before —
@@ -147,6 +147,16 @@ const installmentPlans: Counter = async () => {
   return { n: r._count._all, at: r._max.updatedAt };
 };
 
+/** The budget's own rows (lib/budget-data): targets, amounts entered, Cash Request categories. */
+const budgetSettings: Counter = async () => {
+  const r = await prisma.appSetting.aggregate({
+    where: { OR: [{ key: { startsWith: "budget-" } }, { key: { startsWith: "cash-budget:" } }] },
+    _count: { _all: true },
+    _max: { updatedAt: true },
+  });
+  return { n: r._count._all, at: r._max.updatedAt };
+};
+
 /**
  * Which tables each page is built from.
  *
@@ -177,9 +187,10 @@ const SCOPES: Record<ChangeScope, Counter[]> = {
   // …plus the installment plans' cheques (lib/installments — one AppSetting row each).
   checks: [purchaseRequests, installmentPlans],
   requisitions: [purchaseRequests],
-  "cash-requests": [cashRequests],
+  "cash-requests": [cashRequests, budgetSettings],
   // Supplier installment plans live in AppSetting; their cash months follow Cash Requests.
   installments: [installmentPlans, cashRequests],
+  budget: [quotations, purchaseRequests, cashRequests, installmentPlans, budgetSettings],
   calendar: [schedules],
   // The one screen that genuinely spans the app.
   "my-dashboard": [quotations, purchaseRequests, cashRequests, stockActions],
@@ -195,7 +206,7 @@ const SCOPES: Record<ChangeScope, Counter[]> = {
    * order or payment moves is not a stale dashboard — it is not worth a sixth
    * aggregate on every poll.
    */
-  management: [quotations, purchaseRequests, cashRequests, stockActions, stockItems, schedules, installmentPlans],
+  management: [quotations, purchaseRequests, cashRequests, stockActions, stockItems, schedules, installmentPlans, budgetSettings],
   /**
    * The approver alarm — mounted in the app-wide layout, so it polls from every
    * page, for every signed-in user, all day.

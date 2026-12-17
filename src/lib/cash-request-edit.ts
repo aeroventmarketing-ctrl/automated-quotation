@@ -19,11 +19,12 @@ import { cashBucket, type CashRequestStatus } from "@/lib/cash-request";
 export const CASH_EDIT_KEY_PREFIX = "cash-request-edits:";
 export const cashEditKey = (id: string) => `${CASH_EDIT_KEY_PREFIX}${id}`;
 
-export type CashEditField = "purpose" | "category" | "dept" | "amount" | "lines" | "note";
+export type CashEditField = "purpose" | "category" | "budget" | "dept" | "amount" | "lines" | "note";
 
 export const CASH_EDIT_FIELD_LABEL: Record<CashEditField, string> = {
   purpose: "Purpose",
   category: "Type",
+  budget: "Budget category",
   dept: "Department",
   amount: "Amount",
   lines: "Breakdown",
@@ -77,6 +78,8 @@ export function canEditCashDetails(who: { admin: boolean; paymentApprover: boole
 export interface CashDetails {
   purpose: string;
   categoryLabel: string;
+  /** The Budget category (lib/budget) — kept beside the request, not on it. */
+  budgetLabel?: string;
   deptLabel: string;
   amount: number;
   lines: { description: string; amount: number }[];
@@ -92,6 +95,7 @@ export function diffCashDetails(before: CashDetails, after: CashDetails): CashEd
   const push = (field: CashEditField, a: string, b: string) => { if (a !== b) out.push({ field, from: a || "—", to: b || "—" }); };
   push("purpose", before.purpose, after.purpose);
   push("category", before.categoryLabel, after.categoryLabel);
+  push("budget", before.budgetLabel ?? "", after.budgetLabel ?? "");
   push("dept", before.deptLabel, after.deptLabel);
   push("amount", peso(before.amount), peso(after.amount));
   push("lines", linesText(before.lines), linesText(after.lines));

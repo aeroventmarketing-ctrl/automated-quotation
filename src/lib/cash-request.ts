@@ -98,6 +98,12 @@ export const CASH_CATEGORIES = [
   { key: "other", label: "Other" },
 ] as const;
 export type CashCategoryKey = (typeof CASH_CATEGORIES)[number]["key"];
+/**
+ * The Types a request can be given now. "Expense / operating" and "Other" said
+ * what the money was for, which the Budget category (lib/budget) now says, so new
+ * requests pick from these three; older requests keep showing theirs.
+ */
+export const CASH_TYPE_KEYS: CashCategoryKey[] = ["advance", "reimbursement", "petty_cash"];
 export function cashCategoryLabel(key: string): string {
   return CASH_CATEGORIES.find((c) => c.key === key)?.label ?? key;
 }

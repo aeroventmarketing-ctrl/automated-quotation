@@ -1,3 +1,5 @@
+import { loadBudgetMonth, loadCashBudgetLines } from "@/lib/budget-data";
+import type { BudgetUsage } from "./budget-usage";
 import { prisma } from "@/lib/db";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { getCurrentUser, isAdmin } from "@/lib/auth";
@@ -12,6 +14,8 @@ import { CashRequestList } from "./cash-request-list";
 import { COMPLETED_PAGE, wantsAllCompleted } from "@/lib/completed-page";
 
 export const dynamic = "force-dynamic";
+
+const phMonth = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila", year: "numeric", month: "2-digit" }).format(new Date()).slice(0, 7);
 
 export default async function CashRequestsPage({ searchParams }: { searchParams?: Promise<{ id?: string; completed?: string }> }) {
   const sp = await searchParams;
@@ -42,6 +46,13 @@ export default async function CashRequestsPage({ searchParams }: { searchParams?
     return usersWithWorkflowRole(assignments, actor).map((uid) => userName.get(uid)).filter((n): n is string => !!n);
   };
 
+  // Finance roles see how much of each budget line this month has used (lib/budget) — a hint, never a block.
+  const usage: BudgetUsage | null = finance
+    ? await loadBudgetMonth(phMonth())
+        .then((d) => Object.fromEntries(d.month.rows.filter((r) => r.key !== "surplus").map((r) => [r.key, { actual: r.actual, target: r.target }])))
+        .catch(() => null)
+    : null;
+
   let rows: ReturnType<typeof buildCashRequestRow>[] = [];
   let completedTotal = 0;
   let tableMissing = false;
@@ -71,6 +82,7 @@ export default async function CashRequestsPage({ searchParams }: { searchParams?
     const edits = new Map<string, CashEditRecord>(editRows.map((e) => [e.key.slice(CASH_EDIT_KEY_PREFIX.length), coerceCashEditRecord(e.value)]));
     completedTotal = settledTotal;
     const requests = [...live, ...settled];
+    const budgetLines = await loadCashBudgetLines(requests.map((r) => r.id));
     allUsers.forEach((u) => userName.set(u.id, u.name));
     rows = requests.map((r) =>
       buildCashRequestRow(r as CashRequestLike, {
@@ -79,6 +91,7 @@ export default async function CashRequestsPage({ searchParams }: { searchParams?
         hasRole: (role) => has(role),
         namesForActor,
         editRecord: edits.get(r.id) ?? null,
+        budgetLine: budgetLines.get(r.id) ?? null,
       }),
     );
   } catch {
@@ -95,7 +108,7 @@ export default async function CashRequestsPage({ searchParams }: { searchParams?
         </p>
       </div>
 
-      <CashRequestForm fixedDept={cashDept} selectableDepts={plantMgrDepts} />
+      <CashRequestForm fixedDept={cashDept} selectableDepts={plantMgrDepts} usage={usage} />
 
       <div className="space-y-2">
         <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
@@ -104,7 +117,7 @@ export default async function CashRequestsPage({ searchParams }: { searchParams?
         {tableMissing ? (
           <Card><CardContent className="py-8 text-center text-sm text-muted-foreground">Cash requests aren&apos;t set up yet — run the database migration.</CardContent></Card>
         ) : (
-          <Card><CardContent className="pt-6"><CashRequestList rows={rows} highlightId={highlightId} completedTotal={completedTotal} /></CardContent></Card>
+          <Card><CardContent className="pt-6"><CashRequestList rows={rows} highlightId={highlightId} completedTotal={completedTotal} usage={usage} /></CardContent></Card>
         )}
       </div>
     </div>

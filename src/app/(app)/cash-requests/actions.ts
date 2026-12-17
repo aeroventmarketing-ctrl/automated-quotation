@@ -15,6 +15,7 @@ import {
   canCancelCashRequest,
   canRejectCashRequest,
   CASH_CATEGORIES,
+  CASH_TYPE_KEYS,
   CASH_MAIN_ORDER,
   cashMainIndex,
   priorCashStatuses,
@@ -29,6 +30,8 @@ import { refuse, done, type ActionResult } from "@/lib/action-result";
 import { requestorDeptKey, requisitionDeptLabel, PRODUCTION_DEPTS, REQUISITION_DEPT_KEYS } from "@/lib/order-workflow";
 import { round2 } from "@/lib/quote";
 import { nextCashNumber } from "@/lib/cash-number";
+import { BUDGET_LINE_LABEL, CASH_BUDGET_LINES, isBudgetLineKey, type BudgetLineKey } from "@/lib/budget";
+import { loadCashBudgetLines, setCashBudgetLine } from "@/lib/budget-data";
 
 const num = (s: unknown): number => {
   const n = Number(String(s ?? "").replace(/,/g, "").trim());
@@ -47,13 +50,17 @@ export async function createCashRequest(input: {
   amount?: string;
   lines?: { description: string; amount: string }[];
   note?: string;
+  /** The Budget category (lib/budget) — required on a new request. */
+  budgetLine?: string;
 }): Promise<void> {
   const user = await getCurrentUser();
   if (!user) throw new Error("Unauthorized");
 
   const purpose = (input.purpose ?? "").trim();
   if (!purpose) throw new Error("Describe what the cash is for.");
-  const category: CashCategoryKey = (CASH_CATEGORIES.find((c) => c.key === input.category)?.key ?? "advance") as CashCategoryKey;
+  const category: CashCategoryKey = CASH_TYPE_KEYS.includes(input.category as CashCategoryKey) ? (input.category as CashCategoryKey) : "advance";
+  const budgetLine = CASH_BUDGET_LINES.find((l) => l === input.budgetLine);
+  if (!budgetLine) throw new Error("Pick the Budget category — what the money is spent on.");
   // The department is fixed to the requestor's own department (production head →
   // their line, everyone else → Office). Derived server-side so it can't be
   // changed from the client, and never blank. EXCEPTION: the Plant Manager and
@@ -103,17 +110,19 @@ export async function createCashRequest(input: {
         note: input.note?.trim() || null,
       },
     });
+    await setCashBudgetLine(created.id, budgetLine, user.name, tx);
     return created.id;
   });
   await logActivity(user, {
     action: "cash.request.submit",
     category: "cash",
-    summary: `Cash request submitted: ${purpose} (₱${amount.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`,
+    summary: `Cash request submitted: ${purpose} (₱${amount.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}) · ${BUDGET_LINE_LABEL[budgetLine]}`,
     entity: "cash",
     entityId: createdId,
     href: `/cash-requests?id=${createdId}`,
   });
   revalidatePath("/cash-requests");
+  revalidatePath("/budget");
 }
 
 async function loadOr404(id: string) {
@@ -283,6 +292,7 @@ export async function editCashRequest(id: string, input: {
   amount?: string;
   lines?: { description: string; amount: string }[];
   note?: string;
+  budgetLine?: string;
 }): Promise<ActionResult> {
   try {
     const user = await getCurrentUser();
@@ -317,18 +327,21 @@ export async function editCashRequest(id: string, input: {
     const amount = input.amount != null && input.amount.trim() !== "" ? round2(num(input.amount)) : (lines.length ? linesTotal : Number(pr.amount));
     if (!(amount > 0)) return refuse("Enter the amount (greater than zero).");
     const note = input.note != null ? (input.note.trim() || null) : pr.note;
+    const budgetBefore = (await loadCashBudgetLines([id])).get(id) ?? null;
+    const budgetLine = input.budgetLine && isBudgetLineKey(input.budgetLine) && CASH_BUDGET_LINES.includes(input.budgetLine) ? input.budgetLine : budgetBefore;
 
-    const details = (d: { purpose: string; category: string; dept: string | null; amount: number; lines: { description: string; amount: number }[]; note: string | null }): CashDetails => ({
+    const details = (d: { purpose: string; category: string; budget: BudgetLineKey | null; dept: string | null; amount: number; lines: { description: string; amount: number }[]; note: string | null }): CashDetails => ({
       purpose: d.purpose,
       categoryLabel: cashCategoryLabel(d.category),
+      budgetLabel: d.budget ? BUDGET_LINE_LABEL[d.budget] : "",
       deptLabel: d.dept ? requisitionDeptLabel(d.dept) : "",
       amount: d.amount,
       lines: d.lines,
       note: d.note ?? "",
     });
     const changes = diffCashDetails(
-      details({ purpose: pr.purpose, category: pr.category, dept: pr.dept, amount: Number(pr.amount), lines: coerceCashLines(pr.lines), note: pr.note }),
-      details({ purpose, category, dept, amount, lines, note }),
+      details({ purpose: pr.purpose, category: pr.category, budget: budgetBefore, dept: pr.dept, amount: Number(pr.amount), lines: coerceCashLines(pr.lines), note: pr.note }),
+      details({ purpose, category, budget: budgetLine, dept, amount, lines, note }),
     );
     if (changes.length === 0) return done;
 
@@ -349,6 +362,7 @@ export async function editCashRequest(id: string, input: {
         },
       });
       if (n.count === 0) throw new Error("STALE");
+      if (budgetLine && budgetLine !== budgetBefore) await setCashBudgetLine(id, budgetLine, user.name, tx);
       const key = cashEditKey(id);
       const row = await tx.appSetting.findUnique({ where: { key } });
       const rec = coerceCashEditRecord(row?.value);
@@ -365,6 +379,7 @@ export async function editCashRequest(id: string, input: {
     });
     revalidatePath("/cash-requests");
     revalidatePath("/management");
+    revalidatePath("/budget");
     return done;
   } catch (e) {
     if (e instanceof Error && e.message === "STALE") return refuse("Someone changed this request just now — refresh and try again.");

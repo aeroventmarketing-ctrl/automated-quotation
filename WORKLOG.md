@@ -1,3 +1,47 @@
+## 2026-12-17 · Budget: the monthly distribution tracked, with categories on Cash Requests and the installments ceiling
+
+The owner settled a monthly financial distribution ("Version B": ₱7M sales net of VAT — materials 37%,
+marketing 2%, logistics 3%, utilities 3%, commissions 2%, other 2%, payroll ₱1,399,800, loans & supplier
+installments ₱420,000 ceiling, rent ₱240,000, subscriptions ₱60,000, income tax 5%, reserve 5%, the rest
+the retained surplus), then: *"Build budget feature."*
+
+- **Budget page** (`/budget`, side menu after Installments): each line's target vs actual for a month
+  (`?m=YYYY-MM`), with a bar and a black tick at the target — green under 90%, amber 90–100%, red over.
+  Grouped *Goes up with sales / Fixed each month / Set aside*, then the retained surplus. Tiles: spent vs
+  target, lines over target, emergency reserve, retained surplus; a one-line explanation; click a line for
+  the amounts behind it. **Edit targets** (% of sales or fixed ₱, with a what-if surplus and a change list)
+  and **Entered by hand** amounts (payroll outside the system, tax / reserve set aside) — admin and Payment
+  Approver; Accounting can view. **Download Excel** (summary + details) and **Print / PDF**.
+- **How actuals are counted** (lib/budget-data — the same rules as Expenses Records): sales = confirmed
+  orders net of VAT by recognition date + completed counter sales; POs net of VAT on the day their cash is
+  released (production departments → Materials, others → Other; a PO on an installment plan counts as the
+  plan pays); cash requests on release, by Budget category, at the liquidated spend once liquidated;
+  installments (cleared cheques, cash months marked paid, down payments) on the plan's line; department
+  payroll + Contracting payroll; commissions when paid; amounts entered by hand.
+- **Cash Requests:** a required **Budget category** (materials, payroll, rent, subscriptions, loans,
+  marketing, utilities, logistics, other); **Type** trimmed to Cash advance / Reimbursement / Petty cash
+  (older requests keep theirs). Finance roles see a "used this month" hint (a warning only). The category is
+  editable in Edit details, with history. A request with none counts under Other, and the Budget page says
+  how many.
+- **Installments:** each plan has a **budget line** — Loans (default; against the ceiling) or Materials —
+  set in New plan and changeable on the plan (its Cash Requests follow). "Supplier / lender" — bank loans go
+  here too. A **This month vs ceiling** tile, a **12-month commitments chart** against the ceiling, and an
+  **affordability check** in New plan (a warning only — Save still works). Installment Cash Requests are
+  tagged with the plan's line automatically.
+- **Management Dashboard:** a **Budget this month** tile linking to the page.
+- Stored in AppSetting (`budget-targets`, `budget-entries:<ym>`, `cash-budget:<id>`) — no migration. A
+  `budget` AutoRefresh scope.
+
+Verified: `budget.test.ts` (Version B adds to ₱750,200 surplus / 10.72%; the mockup month reconciles; bands;
+the ceiling check; installment payments per month), `cash-request-edit.test.ts`, `installments.test.ts`; on
+the role harness — Payment Approver edits targets (a % over 100 refused), adds a reserve entry, downloads the
+Excel; Accounting views without edit buttons; the Warehouseman is refused (no menu entry, Excel 403); a new
+cash request can't be sent without a category, and the Payment Approver sees *"Used this month ₱151,200 of
+₱177,232 · with this request ₱181,200 (102%) — over the budget (a warning only)"*; re-categorising a request
+is written to its edit history; a ₱6M 12-month loan shows *Over the ₱420,000 ceiling in 12 months* and
+still saves; switching a plan to Materials is recorded in its history; the Management tile reads *29% used*.
+No horizontal scroll at phone width.
+
 ## 2026-12-16 · Purchasing: an MRF's request names the department's requestor
 
 The owner, on Motor Controller MRF #0780 in Purchasing: *"In requested - Joemel Jamero, Joemel is one of

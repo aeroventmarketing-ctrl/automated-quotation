@@ -13,6 +13,7 @@ import { ShowAllCompleted } from "@/components/show-all-completed";
 import { Input } from "@/components/ui/input";
 import { advanceCashRequest, cancelCashRequest, rejectCashRequest, adminDeleteCashRequest } from "./actions";
 import { CashRequestEditor, CashEditHistory, EditButton } from "./cash-request-edit-panel";
+import type { BudgetUsage } from "./budget-usage";
 import { CashLiquidationPanel } from "./cash-liquidation-panel";
 import { AdminCashOverride } from "./admin-cash-override";
 
@@ -49,7 +50,7 @@ function textMatch(haystack: string, query: string): boolean {
 }
 
 /** One cash request: header, breakdown, chain actions, trail and liquidation. */
-function CashRow({ r, highlight = false }: { r: CashRequestRow; highlight?: boolean }) {
+function CashRow({ r, highlight = false, usage }: { r: CashRequestRow; highlight?: boolean; usage?: BudgetUsage | null }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -121,7 +122,9 @@ function CashRow({ r, highlight = false }: { r: CashRequestRow; highlight?: bool
           </div>
           <div className="mt-0.5 font-medium">{r.purpose}</div>
           <div className="text-xs text-muted-foreground">
-            {r.categoryLabel}{r.deptLabel ? ` · ${r.deptLabel}` : ""}
+            {r.categoryLabel}
+            {r.budgetLabel ? ` · ${r.budgetLabel}` : <span className="text-amber-700 dark:text-amber-400"> · no budget category</span>}
+            {r.deptLabel ? ` · ${r.deptLabel}` : ""}
           </div>
         </div>
         <div className="text-right">
@@ -198,7 +201,7 @@ function CashRow({ r, highlight = false }: { r: CashRequestRow; highlight?: bool
           Approver, Accounting; Budgeted: admin, Payment Approver; else admin. The
           edit history is open to everyone who sees the request. */}
       {editing ? (
-        <CashRequestEditor r={r} onDone={() => setEditing(false)} />
+        <CashRequestEditor r={r} usage={usage} onDone={() => setEditing(false)} />
       ) : (r.canEdit || r.admin || r.editHistory.length > 0) && (
         <div className="mt-2 flex flex-wrap items-center gap-2 border-t pt-2">
           {r.canEdit && <EditButton onClick={() => setEditing(true)} />}
@@ -215,7 +218,7 @@ function CashRow({ r, highlight = false }: { r: CashRequestRow; highlight?: bool
 /** All the text a cash request is searchable by: number, purpose, category,
  *  department, note and its line descriptions. */
 function rowText(r: CashRequestRow): string {
-  return [r.number, r.purpose, r.categoryLabel, r.deptLabel ?? "", r.note ?? "", ...r.lines.map((l) => l.description)].join("  ");
+  return [r.number, r.purpose, r.categoryLabel, r.budgetLabel ?? "", r.deptLabel ?? "", r.note ?? "", ...r.lines.map((l) => l.description)].join("  ");
 }
 
 export function CashRequestList({
@@ -223,10 +226,13 @@ export function CashRequestList({
   highlightId,
   /** Settled vouchers in total — the page carries only the newest page of them. */
   completedTotal,
+  usage,
 }: {
   rows: CashRequestRow[];
   highlightId?: string;
   completedTotal?: number;
+  /** Finance roles: each budget line's use this month (the Edit details hint). */
+  usage?: BudgetUsage | null;
 }) {
   // Deep-link (?id=<id> from a notification): default to the "All" tab so the
   // request is visible whatever its status, then scroll to & highlight it.
@@ -306,7 +312,7 @@ export function CashRequestList({
             : `No ${tab === "all" ? "" : tab + " "}cash requests${rows.length === 0 ? " yet" : ""}.`}
         </p>
       ) : (
-        shown.map((r) => <CashRow key={r.id} r={r} highlight={highlight === r.id} />)
+        shown.map((r) => <CashRow key={r.id} r={r} highlight={highlight === r.id} usage={usage} />)
       )}
 
       {/* Completed cash vouchers — settled, nothing left to do, kept viewable and
@@ -335,7 +341,7 @@ export function CashRequestList({
                 No completed vouchers match your search{total > completedRows.length ? " among the ones loaded" : ""}.
               </p>
             ) : (
-              completedShown.map((r) => <CashRow key={r.id} r={r} highlight={highlight === r.id} />)
+              completedShown.map((r) => <CashRow key={r.id} r={r} highlight={highlight === r.id} usage={usage} />)
             )}
             {/* Only the newest page is loaded; the rest are one click away. The
                 search above filters what is loaded, so say so rather than let
