@@ -150,7 +150,7 @@ const installmentPlans: Counter = async () => {
 /** The budget's own rows (lib/budget-data): targets, amounts entered, Cash Request categories. */
 const budgetSettings: Counter = async () => {
   const r = await prisma.appSetting.aggregate({
-    where: { OR: [{ key: { startsWith: "budget-" } }, { key: { startsWith: "cash-budget:" } }] },
+    where: { OR: [{ key: { startsWith: "budget-" } }, { key: { startsWith: "cash-budget:" } }, { key: { startsWith: "cash-extras:" } }] },
     _count: { _all: true },
     _max: { updatedAt: true },
   });

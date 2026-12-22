@@ -1,3 +1,4 @@
+import { CASH_EXTRAS_PREFIX, cashExtrasKey, coerceCashExtras } from "@/lib/cash-request-extras";
 import { loadBudgetMonth, loadCashBudgetLines } from "@/lib/budget-data";
 import type { BudgetUsage } from "./budget-usage";
 import { prisma } from "@/lib/db";
@@ -83,6 +84,14 @@ export default async function CashRequestsPage({ searchParams }: { searchParams?
     completedTotal = settledTotal;
     const requests = [...live, ...settled];
     const budgetLines = await loadCashBudgetLines(requests.map((r) => r.id));
+    // Row photos and supplier payments (lib/cash-request-extras).
+    const extrasRows = await prisma.appSetting
+      .findMany({ where: { key: { in: requests.map((r) => cashExtrasKey(r.id)) } }, select: { key: true, value: true } })
+      .catch(() => []);
+    const extras = new Map(extrasRows.map((e) => {
+      const id = e.key.slice(CASH_EXTRAS_PREFIX.length);
+      return [id, coerceCashExtras(e.value, id)] as const;
+    }));
     allUsers.forEach((u) => userName.set(u.id, u.name));
     rows = requests.map((r) =>
       buildCashRequestRow(r as CashRequestLike, {
@@ -92,6 +101,7 @@ export default async function CashRequestsPage({ searchParams }: { searchParams?
         namesForActor,
         editRecord: edits.get(r.id) ?? null,
         budgetLine: budgetLines.get(r.id) ?? null,
+        extras: extras.get(r.id) ?? null,
       }),
     );
   } catch {

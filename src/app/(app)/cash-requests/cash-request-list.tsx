@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { advanceCashRequest, cancelCashRequest, rejectCashRequest, adminDeleteCashRequest } from "./actions";
 import { CashRequestEditor, CashEditHistory, EditButton } from "./cash-request-edit-panel";
 import type { BudgetUsage } from "./budget-usage";
+import { CashRowsWithPhotos, CashSupplierPayments } from "./cash-extras";
 import { CashLiquidationPanel } from "./cash-liquidation-panel";
 import { AdminCashOverride } from "./admin-cash-override";
 
@@ -132,17 +133,10 @@ function CashRow({ r, highlight = false, usage }: { r: CashRequestRow; highlight
         </div>
       </div>
 
-      {r.lines.length > 0 && (
-        <ul className="mt-2 space-y-0.5 text-xs text-muted-foreground">
-          {r.lines.map((l, i) => (
-            <li key={i} className="flex justify-between gap-2">
-              <span>{l.description || `Line ${i + 1}`}</span>
-              <span className="tabular-nums">{peso(l.amount)}</span>
-            </li>
-          ))}
-        </ul>
-      )}
+      {/* The rows, each with its photos (lib/cash-request-extras). */}
+      <CashRowsWithPhotos r={r} />
       {r.note && <p className="mt-1 text-xs text-muted-foreground">Note: {r.note}</p>}
+      <CashSupplierPayments r={r} />
 
       {/* Chain actions available at the current status. Always name who must act
           (position + name) alongside the button, so everyone can see who will

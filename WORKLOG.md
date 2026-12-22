@@ -1,3 +1,27 @@
+## 2026-12-22 · Cash Requests: a photo on every row, and payments to the supplier
+
+The owner, on a Cash Request card: *"allow the requestor to attach picture to every row of request with eye
+view"* (like a PO's receipts) and *"allow the requestor to add payment to supplier"* (like a PO's Payments to
+supplier box), *"available to accounting role, admin role and payment approver role."* Clarified: on the
+Pending, Approved and Budgeted tabs; payments count against the request's amount; a record only.
+
+- **Row photos:** each breakdown row has a **Photo** button (several files, image or PDF); its photos show
+  under the row as name · 👁 view · download. A request with no breakdown gets one *Photos for this request*
+  row. A photo whose row was later edited away is kept under *Photos of rows since removed*.
+- **Payments to supplier:** the same box as on a PO — date, amount, note, proof (👁 view) — with Paid / % /
+  Balance (or Fully paid / Overpaid) against the request's amount, and an Edit pencil (edited by … shown).
+- **Who:** the requestor on their own request, Accounting, the Payment Approver and the admin add photos and
+  record or correct payments; everyone who can see the request views them. A photo is removed by whoever
+  attached it or an admin; a payment is deleted by an admin only (as on a PO). Nothing can be added once the
+  request is Rejected, Cancelled or Settled (lib/cash-request-extras — tested).
+- Each change goes to the Activity log. No status, step, amount, liquidation or Budget figure moves.
+- Stored in AppSetting `cash-extras:<id>` (files under the request's own `cashrequests/<id>/` folder) — no
+  migration; on the Cash Requests AutoRefresh.
+
+Verified: `cash-request-extras.test.ts`; on the role harness the requestor attached a photo to row 2 and
+recorded a ₱317 payment with proof (Balance ₱356.00), Accounting corrected it to ₱320 (edited by shown) and
+got no remove on the requestor's photo, an admin got delete on both, and Sales didn't see the request.
+
 ## 2026-12-22 · Products import: list the updated products and what changed
 
 The owner, on the Bulk import panel's *"Imported: 731 added, 7 updated."*: *"show the 7 updated items."* The
