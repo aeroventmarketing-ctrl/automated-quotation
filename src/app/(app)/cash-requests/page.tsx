@@ -66,9 +66,11 @@ export default async function CashRequestsPage({ searchParams }: { searchParams?
     const scope = finance ? {} : { requestedById: viewer.id };
     const [live, settled, settledTotal, allUsers, editRows] = await Promise.all([
       prisma.cashRequest.findMany({
+        // Every open request — no cap. A cap of 100 hid older requests still
+        // waiting to be liquidated (the owner searched #0001257 and got "No cash
+        // requests match"): an open request is work, never an archive.
         where: { ...scope, status: { not: "SETTLED" } },
         orderBy: { createdAt: "desc" },
-        take: 100,
       }),
       prisma.cashRequest.findMany({
         where: { ...scope, status: "SETTLED" },

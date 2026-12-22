@@ -1,3 +1,16 @@
+## 2026-12-22 · Cash Requests: search finds every open request
+
+The owner searched **1257** on Cash Requests → *"No cash requests match"*, though #0001257 is in the voucher
+registry: *"some cash vouchers do not show when I search for the voucher number."*
+
+- The page loaded only the newest **100** requests not yet settled ("All 100" was the cap, not the count).
+  Older ones still open — cash released, waiting on liquidation — were neither in the tabs nor in Completed
+  (settled only), so neither the tabs nor the search could reach them. Every open request now loads.
+- Completed (settled) vouchers are unchanged: the newest 25, with **Show all** for the rest.
+
+Verified: on the role harness with 132 open requests the All tab reads 132 and searching *1257* finds
+#0001257.
+
 ## 2026-12-22 · Cash Requests: a photo on every row, and payments to the supplier
 
 The owner, on a Cash Request card: *"allow the requestor to attach picture to every row of request with eye
