@@ -1,3 +1,20 @@
+## 2026-12-22 · Products import: list the updated products and what changed
+
+The owner, on the Bulk import panel's *"Imported: 731 added, 7 updated."*: *"show the 7 updated items."* The
+import only counted the products it matched; it kept no record of which ones.
+
+- `importProducts` now returns each updated product — name, SKU, matched by **Item Code** or **name** — and
+  what the file changed in it (lib/product-import-diff — tested): restored from a Clear all, name, SKU, unit,
+  category, note, a supplier added, a supplier's price or code, a stale supplier link dropped; or "No change".
+- The panel shows **Updated products (n)** under the result (open when 20 or fewer).
+- Each import is now written to the Activity log (*Products imported from <file>: n added, n updated —
+  updated: …*), so the list is kept after the panel closes.
+- The import that already ran kept no names, so its 7 can't be listed after the fact.
+
+Verified: `product-import-diff.test.ts`; on the role harness an admin import of GI SHEET 24GA (₱100 → ₱120)
+and INDUCTION MOTOR (renamed, a second supplier added) lists both with those changes, and the Activity log
+names them.
+
 ## 2026-12-17 · Budget: the monthly distribution tracked, with categories on Cash Requests and the installments ceiling
 
 The owner settled a monthly financial distribution ("Version B": ₱7M sales net of VAT — materials 37%,
