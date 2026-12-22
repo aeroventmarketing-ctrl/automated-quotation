@@ -13,6 +13,7 @@ import { Prisma, type ProductChangeKind } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { getCurrentUser, isAdmin } from "@/lib/auth";
 import { getWorkflowRoles, userHasWorkflowRole, type WorkflowRoleKey } from "@/lib/workflow-roles";
+import { describeImportChanges, type ImportUpdate } from "@/lib/product-import-diff";
 import { logActivity } from "@/lib/activity-log";
 import { nextProductSku, revalidateProductCatalogue } from "@/lib/product-catalog";
 import { coerceProductSuppliers, type ProductSupplierLink } from "@/lib/products";
@@ -588,11 +589,11 @@ function parseSupplierCell(raw: string, rowPrice?: number): { company: string; p
  */
 export async function importProducts(
   formData: FormData,
-): Promise<{ created: number; updated: number; skipped: number; errors: string[] }> {
+): Promise<{ created: number; updated: number; skipped: number; errors: string[]; updates: ImportUpdate[] }> {
   // Validation problems are returned (not thrown) so the real reason reaches the
   // user — production redacts every error thrown from a Server Action to a
   // generic "Server Components render" message.
-  const fail = (message: string) => ({ created: 0, updated: 0, skipped: 0, errors: [message] });
+  const fail = (message: string) => ({ created: 0, updated: 0, skipped: 0, errors: [message], updates: [] as ImportUpdate[] });
 
   // A spreadsheet writes the whole catalogue at once, so it is the price owner's
   // to upload (see lib/price-authority). The screen hides the panel; this is the
@@ -697,6 +698,7 @@ export async function importProducts(
   const errors: string[] = [];
   let created = 0;
   let updated = 0;
+  const updates: ImportUpdate[] = [];
   for (const g of groups.values()) {
     try {
       // Match the product to update by the file's Item Code FIRST — regardless of
@@ -704,6 +706,7 @@ export async function importProducts(
       // deactivates) reuses the SAME product and its code instead of creating a
       // duplicate. Otherwise match an active product by name.
       let existing = g.sku ? await prisma.product.findUnique({ where: { sku: g.sku } }) : null;
+      const matchedBy: ImportUpdate["matchedBy"] = existing ? "code" : "name";
       if (!existing) existing = await prisma.product.findFirst({ where: { active: true, name: { equals: g.name, mode: "insensitive" } } });
       if (existing) {
         // Merge new suppliers into the existing ones (dedup by company). Stale
@@ -717,7 +720,7 @@ export async function importProducts(
           if (at < 0) merged.push(s);
           else merged[at] = { ...merged[at], price: s.price ?? merged[at].price, code: s.code ?? merged[at].code, supplierId: merged[at].supplierId || s.supplierId };
         }
-        await prisma.product.update({
+        const saved = await prisma.product.update({
           where: { id: existing.id },
           data: {
             active: true, // reactivate a previously-cleared product on re-import
@@ -733,6 +736,12 @@ export async function importProducts(
           },
         });
         updated++;
+        // Which product, and what the file changed in it (lib/product-import-diff).
+        const state = (p: typeof existing) => ({
+          name: p.name, sku: p.sku, unit: p.unit, category: p.category, note: p.note, active: p.active,
+          suppliers: coerceProductSuppliers(p.suppliers),
+        });
+        updates.push({ name: saved.name, sku: saved.sku, matchedBy, changes: describeImportChanges(state(existing), state(saved)) });
       } else {
         await prisma.$transaction(async (tx) => {
           // Use the file's Item Code when provided (it's free — an owned code
@@ -756,9 +765,19 @@ export async function importProducts(
       errors.push(`Product “${g.name}” could not be imported${detail ? `: ${detail}` : "."}`);
     }
   }
+  if (created || updated) {
+    const who = await getCurrentUser();
+    await logActivity(who, {
+      action: "products.import",
+      category: "inventory",
+      summary: `Products imported from ${file.name}: ${created} added, ${updated} updated${updates.length ? ` — updated: ${updates.map((u) => `${u.name}${u.sku ? ` (${u.sku})` : ""}`).join("; ").slice(0, 1500)}` : ""}`,
+      entity: "product",
+      href: "/products",
+    });
+  }
   revalidateProductCatalogue();
   revalidatePath("/products");
-  return { created, updated, skipped, errors: errors.slice(0, 20) };
+  return { created, updated, skipped, errors: errors.slice(0, 20), updates };
 }
 
 /** Backfill SKUs for any products missing one (e.g. auto-saved before SKUs). */

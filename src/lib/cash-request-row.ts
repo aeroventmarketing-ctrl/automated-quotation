@@ -4,6 +4,8 @@
  * (gated by the viewer's role / whether they're the requestor) and the
  * liquidation view + its permission flags.
  */
+import { canAddCashExtras, canRemoveCashPhoto, type CashExtras, type CashLinePhoto } from "@/lib/cash-request-extras";
+import type { SupplierPayment } from "@/lib/supplier-payments";
 import { BUDGET_LINE_LABEL, type BudgetLineKey } from "@/lib/budget";
 import {
   CASH_STATUS_LABEL,
@@ -107,6 +109,10 @@ export interface CashRequestRow {
   deptKey: string | null;
   editHistory: { at: string; byName: string; byRole: string; changes: { label: string; from: string; to: string }[] }[];
   needsReprint: boolean;
+  // Row photos and payments to the supplier (lib/cash-request-extras).
+  photos: (CashLinePhoto & { canRemove: boolean })[];
+  payments: SupplierPayment[];
+  canAddExtras: boolean;
 }
 
 /** The CashRequest fields the builder reads (subset of the Prisma row). */
@@ -184,6 +190,7 @@ export function buildCashRequestRow(
     namesForActor: (actor: CashActor) => string[];
     editRecord?: CashEditRecord | null;
     budgetLine?: BudgetLineKey | null;
+    extras?: CashExtras | null;
   },
 ): CashRequestRow {
   const status = pr.status as CashRequestStatus;
@@ -254,6 +261,12 @@ export function buildCashRequestRow(
     number: pr.number,
     purpose: pr.purpose,
     categoryLabel: cashCategoryLabel(pr.category),
+    photos: (ctx.extras?.photos ?? []).map((p) => ({ ...p, canRemove: canRemoveCashPhoto(p, { id: ctx.viewerId, admin: ctx.admin }) })),
+    payments: ctx.extras?.payments ?? [],
+    canAddExtras: canAddCashExtras(
+      { admin: ctx.admin, accounting: ctx.hasRole("accounting"), paymentApprover: ctx.hasRole("payment_approver"), isRequestor },
+      status,
+    ),
     budgetKey: ctx.budgetLine ?? null,
     budgetLabel: ctx.budgetLine ? BUDGET_LINE_LABEL[ctx.budgetLine] : null,
     deptLabel: pr.dept ? requisitionDeptLabel(pr.dept) : null,

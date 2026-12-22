@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { importProducts } from "./actions";
+import type { ImportUpdate } from "@/lib/product-import-diff";
 
 const TEMPLATE =
   "name,sku,unit,category,note,supplier,code,price\n" +
@@ -19,6 +20,7 @@ export function BulkImport() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [errs, setErrs] = useState<string[]>([]);
+  const [updates, setUpdates] = useState<ImportUpdate[]>([]);
   const [fileName, setFileName] = useState("");
 
   function downloadTemplate() {
@@ -36,7 +38,7 @@ export function BulkImport() {
     if (!file) { setMsg("Choose a file first."); return; }
     const fd = new FormData();
     fd.append("file", file);
-    setBusy(true); setMsg(null); setErrs([]);
+    setBusy(true); setMsg(null); setErrs([]); setUpdates([]);
     try {
       const r = await importProducts(fd);
       const nothingImported = r.created === 0 && r.updated === 0 && r.skipped === 0;
@@ -53,6 +55,7 @@ export function BulkImport() {
       ].filter(Boolean);
       setMsg(`Imported: ${parts.join(", ")}.`);
       setErrs(r.errors);
+      setUpdates(r.updates ?? []);
       if (fileRef.current) fileRef.current.value = "";
       setFileName("");
       router.refresh();
@@ -91,6 +94,31 @@ export function BulkImport() {
         <Button size="sm" className="h-8" disabled={busy || !fileName} onClick={doImport}>{busy ? "Importing…" : "Import"}</Button>
       </div>
       {msg && <p className="text-xs">{msg}</p>}
+      {updates.length > 0 && (
+        <details open={updates.length <= 20} className="rounded-md border bg-muted/30 p-2 text-xs" data-testid="import-updates">
+          <summary className="cursor-pointer font-medium">
+            Updated products ({updates.length}) — already in the list, matched by Item Code or name
+          </summary>
+          <ul className="mt-1 divide-y">
+            {updates.map((u, i) => (
+              <li key={i} className="py-1">
+                <div>
+                  <span className="font-medium">{u.name}</span>
+                  {u.sku && <span className="text-muted-foreground"> · SKU {u.sku}</span>}
+                  <span className="text-muted-foreground"> · matched by {u.matchedBy === "code" ? "Item Code" : "name"}</span>
+                </div>
+                {u.changes.length > 0 ? (
+                  <ul className="ml-4 list-disc text-muted-foreground">
+                    {u.changes.map((c, j) => <li key={j}>{c}</li>)}
+                  </ul>
+                ) : (
+                  <div className="ml-4 text-muted-foreground">No change — the file matched it exactly.</div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       {errs.length > 0 && (
         <ul className="space-y-0.5 text-xs text-destructive">
           {errs.map((e, i) => <li key={i}>{e}</li>)}

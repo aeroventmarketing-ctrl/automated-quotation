@@ -35,7 +35,11 @@ export interface SupplierPayment {
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Read a stored list; malformed entries (no amount, no valid date) are dropped. Sorted by date. */
-export function coerceSupplierPayments(value: unknown): SupplierPayment[] {
+/**
+ * `proofPrefix` is the storage folder a proof must live in — a PO's are under
+ * `purchases/`, a Cash Request's (lib/cash-request-extras) under `cashrequests/`.
+ */
+export function coerceSupplierPayments(value: unknown, proofPrefix = "purchases/"): SupplierPayment[] {
   if (!Array.isArray(value)) return [];
   const out: SupplierPayment[] = [];
   for (const raw of value) {
@@ -45,7 +49,7 @@ export function coerceSupplierPayments(value: unknown): SupplierPayment[] {
     const date = typeof o.date === "string" ? o.date.slice(0, 10) : "";
     if (!(amount > 0) || !YMD.test(date) || typeof o.id !== "string" || !o.id) continue;
     const p = o.proof as Record<string, unknown> | null | undefined;
-    const proof = p && typeof p.path === "string" && p.path.startsWith("purchases/")
+    const proof = p && typeof p.path === "string" && p.path.startsWith(proofPrefix)
       ? { path: p.path, name: typeof p.name === "string" && p.name ? p.name : "proof", uploadedAt: typeof p.uploadedAt === "string" ? p.uploadedAt : "" }
       : null;
     const note = typeof o.note === "string" ? o.note.trim() : "";
