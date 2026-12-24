@@ -1,3 +1,17 @@
+## 2026-12-24 · Cash Requests: a hint for each Budget category
+
+The owner asked where a manpower meal allowance for an installation belongs (answer: Materials & direct
+production — a cost of that job), then: *"add a hint under each budget category explaining what goes there."*
+
+- Under the Budget category picker (New request and Edit details): one line saying what goes in the category
+  picked, and **What goes where?** — all nine categories with what goes in each; click one to pick it
+  (`BUDGET_LINE_HINT` in lib/budget).
+- Installation crew allowances are named under Materials & direct production; Manpower & payroll says "not
+  allowances tied to one job".
+
+Verified: on the role harness as Accounting, picking Manpower & payroll shows its hint, and clicking
+Materials & direct production in the list selects it.
+
 ## 2026-12-22 · Cash Requests: search finds every open request
 
 The owner searched **1257** on Cash Requests → *"No cash requests match"*, though #0001257 is in the voucher
