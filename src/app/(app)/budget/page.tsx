@@ -3,10 +3,10 @@ import { ChevronLeft, ChevronRight, Download } from "lucide-react";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { BUDGET_GROUP_LABEL, BUDGET_LINES, BUDGET_LINE_LABEL, addMonthsYm, isYm, ymLabel, type Band, type BudgetRow } from "@/lib/budget";
-import { loadBudgetMonth, type BudgetItem } from "@/lib/budget-data";
-import { budgetViewer, manilaToday } from "./budget-access";
-import { BudgetEntries, EditTargets, PrintButton } from "./budget-tools";
+import { BUDGET_GROUP_LABEL, BUDGET_LINES, BUDGET_LINE_LABEL, addMonthsYm, ymLabel, type Band, type BudgetRow } from "@/lib/budget";
+import { loadBudgetRange, type BudgetItem } from "@/lib/budget-data";
+import { budgetPeriod, budgetViewer, manilaToday } from "./budget-access";
+import { BudgetDateRange, BudgetEntries, EditTargets, PrintButton } from "./budget-tools";
 
 export const dynamic = "force-dynamic";
 
@@ -66,8 +66,8 @@ function Bar({ row }: { row: BudgetRow }) {
   );
 }
 
-function Items({ items }: { items: BudgetItem[] }) {
-  if (items.length === 0) return <div className="px-3 pb-2 text-xs text-muted-foreground">Nothing recorded on this line this month.</div>;
+function Items({ items, period }: { items: BudgetItem[]; period: string }) {
+  if (items.length === 0) return <div className="px-3 pb-2 text-xs text-muted-foreground">Nothing recorded on this line {period}.</div>;
   return (
     <div className="overflow-x-auto px-3 pb-2">
       <table className="w-full text-xs">
@@ -90,7 +90,7 @@ function Items({ items }: { items: BudgetItem[] }) {
   );
 }
 
-export default async function BudgetPage({ searchParams }: { searchParams?: Promise<{ m?: string }> }) {
+export default async function BudgetPage({ searchParams }: { searchParams?: Promise<{ m?: string; from?: string; to?: string }> }) {
   const who = await budgetViewer();
   if (!who.ok) {
     return (
@@ -102,8 +102,12 @@ export default async function BudgetPage({ searchParams }: { searchParams?: Prom
   }
   const sp = await searchParams;
   const thisYm = manilaToday().slice(0, 7);
-  const ym = sp?.m && isYm(sp.m) ? sp.m : thisYm;
-  const data = await loadBudgetMonth(ym);
+  const period = budgetPeriod(sp);
+  const isRange = period.ym === null;
+  // The month the arrows step from, entries are entered in and targets are edited from.
+  const ym = period.ym ?? period.toYMD.slice(0, 7);
+  const thisPeriod = isRange ? "in these dates" : "this month";
+  const data = await loadBudgetRange(period.fromYMD, period.toYMD);
   const { month, items, stored } = data;
   const rowsOf = (g: string) => month.rows.filter((r) => r.group === g);
   const reserve = month.rows.find((r) => r.key === "reserve")!;
@@ -111,7 +115,9 @@ export default async function BudgetPage({ searchParams }: { searchParams?: Prom
   const surplusRow = month.rows.find((r) => r.key === "surplus")!;
   const total = month.rows.reduce((s, r) => s + (r.key === "surplus" ? 0 : r.target), 0) + surplusRow.target;
   const totalActual = month.rows.reduce((s, r) => s + (r.key === "surplus" ? 0 : r.actual), 0) + surplusRow.actual;
-  const isCurrent = ym === thisYm;
+  const isCurrent = !isRange && ym === thisYm;
+  const today = manilaToday();
+  const soFar = isRange ? period.fromYMD <= today && today <= period.toYMD : isCurrent;
 
   const lineRow = (r: BudgetRow) => {
     const def = BUDGET_LINES.find((l) => l.key === r.key);
@@ -137,7 +143,7 @@ export default async function BudgetPage({ searchParams }: { searchParams?: Prom
             {r.pct !== null && <span className={`rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ${PILL[r.band]}`}>{Math.round(r.pct)}%</span>}
           </div>
         </summary>
-        {r.key !== "surplus" && <Items items={mine} />}
+        {r.key !== "surplus" && <Items items={mine} period={thisPeriod} />}
       </details>
     );
   };
@@ -146,9 +152,9 @@ export default async function BudgetPage({ searchParams }: { searchParams?: Prom
     <div className="space-y-4">
       <AutoRefresh seconds={30} watch="budget" />
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">Budget — {ymLabel(ym)}</h1>
+        <h1 className="text-2xl font-bold tracking-tight">Budget — {period.label}</h1>
         <p className="text-sm text-muted-foreground">
-          Sales {peso(month.sales)} net of VAT{isCurrent ? " so far" : ""} · a black tick marks each line&apos;s target · click a line to see what&apos;s in it
+          Sales {peso(month.sales)} net of VAT{soFar ? " so far" : ""} · a black tick marks each line&apos;s target · click a line to see what&apos;s in it
         </p>
       </div>
 
@@ -183,16 +189,17 @@ export default async function BudgetPage({ searchParams }: { searchParams?: Prom
         <Button asChild variant="outline" size="sm">
           <Link href={`/budget?m=${addMonthsYm(ym, -1)}`}><ChevronLeft className="mr-1 h-4 w-4" />{ymLabel(addMonthsYm(ym, -1), true).split(" ")[0]}</Link>
         </Button>
-        <span className="rounded-md border border-primary/40 bg-primary/5 px-3 py-1.5 text-sm font-medium">{ymLabel(ym)}</span>
+        <span className={`rounded-md border px-3 py-1.5 text-sm font-medium ${isRange ? "" : "border-primary/40 bg-primary/5"}`}>{ymLabel(ym)}</span>
         <Button asChild variant="outline" size="sm">
           <Link href={`/budget?m=${addMonthsYm(ym, 1)}`}>{ymLabel(addMonthsYm(ym, 1), true).split(" ")[0]}<ChevronRight className="ml-1 h-4 w-4" /></Link>
         </Button>
         {!isCurrent && (
           <Button asChild variant="ghost" size="sm"><Link href="/budget">This month</Link></Button>
         )}
-        {who.canEdit && <EditTargets targets={stored.targets} />}
+        <BudgetDateRange key={`${period.fromYMD}-${period.toYMD}`} fromYMD={period.fromYMD} toYMD={period.toYMD} isRange={isRange} />
+        {who.canEdit && <EditTargets schedule={stored.schedule} viewYm={ym} />}
         <Button asChild variant="outline" size="sm">
-          <a href={`/budget/xlsx?m=${ym}`}><Download className="mr-1 h-4 w-4" />Download Excel</a>
+          <a href={`/budget/xlsx?${period.query}`}><Download className="mr-1 h-4 w-4" />Download Excel</a>
         </Button>
         <PrintButton />
         <div className="ml-auto flex flex-wrap gap-3 text-xs text-muted-foreground">
@@ -204,7 +211,7 @@ export default async function BudgetPage({ searchParams }: { searchParams?: Prom
 
       {data.untagged.count > 0 && (
         <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
-          {data.untagged.count} cash request{data.untagged.count === 1 ? "" : "s"} released this month ({peso2(data.untagged.amount)}) {data.untagged.count === 1 ? "has" : "have"} no
+          {data.untagged.count} cash request{data.untagged.count === 1 ? "" : "s"} released {thisPeriod} ({peso2(data.untagged.amount)}) {data.untagged.count === 1 ? "has" : "have"} no
           budget category, so {data.untagged.count === 1 ? "it is" : "they are"} counted under Other expenses. Give {data.untagged.count === 1 ? "it" : "them"} one with{" "}
           <Link href="/cash-requests" className="font-medium underline">Edit details in Cash Requests</Link>.
         </div>
@@ -229,11 +236,18 @@ export default async function BudgetPage({ searchParams }: { searchParams?: Prom
             <div className="hidden text-right tabular-nums sm:block">{peso(total)}</div>
             <div className="text-right tabular-nums">{peso(totalActual)}</div>
           </div>
-          <p className="border-t px-3 py-2 text-sm text-muted-foreground">{month.sales > 0 || month.spendActual > 0 ? month.explanation : "No sales or spending recorded for this month yet."}</p>
+          <p className="border-t px-3 py-2 text-sm text-muted-foreground">{month.sales > 0 || month.spendActual > 0 ? month.explanation : `No sales or spending recorded ${thisPeriod} yet.`}</p>
         </CardContent>
       </Card>
 
-      <BudgetEntries ym={ym} entries={data.entries} canEdit={who.canEdit} todayYMD={manilaToday()} />
+      {isRange ? (
+        <p className="text-xs text-muted-foreground print:hidden">
+          Fixed lines (payroll, rent, subscriptions, loans) count the share of each month&apos;s days inside these dates; % lines use the sales inside them. Each month uses the targets it had.
+          Amounts entered by hand are added on a single month — pick one with the arrows.
+        </p>
+      ) : (
+        <BudgetEntries ym={ym} entries={data.entries} canEdit={who.canEdit} todayYMD={manilaToday()} />
+      )}
 
       <Card>
         <CardContent className="space-y-2 p-4 text-sm text-muted-foreground">

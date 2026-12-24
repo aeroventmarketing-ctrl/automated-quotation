@@ -17,12 +17,17 @@ import { prisma } from "@/lib/db";
 import {
   BUDGET_LINES,
   buildBudgetMonth,
-  coerceTargets,
+  coerceSchedule,
   isBudgetLineKey,
+  monthEnd,
+  monthStart,
+  monthsInRange,
+  rangeTargets,
+  targetsForMonth,
+  type TargetSchedule,
   round2,
   type BudgetLineKey,
   type BudgetMonth,
-  type BudgetTargets,
   installmentPaidIn,
   planBudgetLine,
 } from "@/lib/budget";
@@ -46,12 +51,12 @@ export const CASH_BUDGET_PREFIX = "cash-budget:";
 export const cashBudgetKey = (id: string) => `${CASH_BUDGET_PREFIX}${id}`;
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
-const manilaYm = (d: Date | string) => manilaYMD(typeof d === "string" ? d : d.toISOString()).slice(0, 7);
 
 // --- Targets -----------------------------------------------------------------------------
 
 export interface StoredTargets {
-  targets: BudgetTargets;
+  /** The base targets, and any set that takes over from a month onward (lib/budget). */
+  schedule: TargetSchedule;
   updatedByName: string | null;
   at: string | null;
   history: { at: string; byName: string; text: string }[];
@@ -61,7 +66,7 @@ export async function loadTargets(): Promise<StoredTargets> {
   const row = await prisma.appSetting.findUnique({ where: { key: TARGETS_KEY } }).catch(() => null);
   const v = (row?.value ?? null) as Record<string, unknown> | null;
   return {
-    targets: coerceTargets(v),
+    schedule: coerceSchedule(v),
     updatedByName: str(v?.updatedByName) || null,
     at: str(v?.at) || null,
     history: Array.isArray(v?.history)
@@ -71,7 +76,10 @@ export async function loadTargets(): Promise<StoredTargets> {
 }
 
 export async function saveTargets(next: StoredTargets): Promise<void> {
-  const value = { lines: next.targets, updatedByName: next.updatedByName, at: next.at, history: next.history.slice(-200) } as unknown as Prisma.InputJsonValue;
+  const value = {
+    lines: next.schedule.base,
+    changes: next.schedule.changes.map((c) => ({ from: c.from, lines: c.targets })),
+    updatedByName: next.updatedByName, at: next.at, history: next.history.slice(-200) } as unknown as Prisma.InputJsonValue;
   await prisma.appSetting.upsert({ where: { key: TARGETS_KEY }, create: { key: TARGETS_KEY, value }, update: { value } });
 }
 
@@ -170,8 +178,8 @@ export interface BudgetMonthData {
 const RELEASED = new Set(["CASH_RELEASED", "DISBURSED", "RECEIVED", "LIQUIDATED", "SETTLED"]);
 const PROD_DEPTS = new Set(["fans", "duct", "accessories", "motor"]);
 
-/** Sales net of VAT booked in a month: confirmed quotations + completed counter sales. */
-async function monthSales(ym: string, cutoff: { gt: Date } | undefined): Promise<number> {
+/** Sales net of VAT booked between two days (inclusive), by month: confirmed quotations + completed counter sales. */
+async function salesByMonth(fromYMD: string, toYMD: string, cutoff: { gt: Date } | undefined): Promise<Map<string, number>> {
   const [slim, quotes, counters] = await Promise.all([
     slimClassificationByOrder(),
     prisma.quotation.findMany({
@@ -182,28 +190,47 @@ async function monthSales(ym: string, cutoff: { gt: Date } | undefined): Promise
       .findMany({ where: { status: "COMPLETED", ...(cutoff ? { createdAt: cutoff } : {}) }, select: { subtotal: true, completedAt: true, createdAt: true } })
       .catch(() => []),
   ]);
-  let sales = 0;
+  const out = new Map<string, number>();
+  const add = (ymd: string, n: number) => {
+    if (ymd < fromYMD || ymd > toYMD) return;
+    out.set(ymd.slice(0, 7), (out.get(ymd.slice(0, 7)) ?? 0) + n);
+  };
   for (const q0 of quotes) {
     const q = withSlimClassification(q0, slim);
     const ev = quoteSaleEvent({ ...q, total: Number(q.total), discountPct: Number(q.discountPct) });
-    if (!ev || manilaYm(ev.at) !== ym) continue;
-    sales += netOfVat({ total: Number(q.total), vatMode: q.vatMode, classification: q.classification }, ev.amount);
+    if (!ev) continue;
+    add(manilaYMD(ev.at.toISOString()), netOfVat({ total: Number(q.total), vatMode: q.vatMode, classification: q.classification }, ev.amount));
   }
-  for (const cs of counters) {
-    if (manilaYm(cs.completedAt ?? cs.createdAt) === ym) sales += Number(cs.subtotal) || 0;
-  }
-  return round2(sales);
+  for (const cs of counters) add(manilaYMD((cs.completedAt ?? cs.createdAt).toISOString()), Number(cs.subtotal) || 0);
+  for (const [k, v] of out) out.set(k, round2(v));
+  return out;
 }
 
+/** One month's figures — the whole month. */
 export async function loadBudgetMonth(ym: string): Promise<BudgetMonthData> {
+  return loadBudgetRange(monthStart(ym), monthEnd(ym));
+}
+
+/**
+ * The figures between two days, inclusive (Manila dates). A whole month is the
+ * month's page; any other range — the owner: *"add an option to … set date"* —
+ * sums each month's own targets over the days inside it (lib/budget rangeTargets).
+ */
+export async function loadBudgetRange(fromYMD: string, toYMD: string): Promise<BudgetMonthData> {
   const cutoff = testModeCreatedAtFilter(await getTestMode());
-  const [stored, { entries, updatedAt }, sales, plans, suppliers] = await Promise.all([
+  const months = monthsInRange(fromYMD, toYMD);
+  const ym = fromYMD.slice(0, 7);
+  const inRange = (ymd: string) => ymd >= fromYMD && ymd <= toYMD;
+  const [stored, entryRows, salesMap, plans, suppliers] = await Promise.all([
     loadTargets(),
-    loadEntries(ym),
-    monthSales(ym, cutoff),
+    Promise.all(months.map((m) => loadEntries(m.ym))),
+    salesByMonth(fromYMD, toYMD, cutoff),
     loadInstallmentPlans(),
     getSuppliers().catch(() => []),
   ]);
+  const sales = round2([...salesMap.values()].reduce((a, b) => a + b, 0));
+  const entries = entryRows.flatMap((r) => r.entries).filter((e) => inRange(e.dateYMD));
+  const updatedAt = months.length === 1 ? entryRows[0].updatedAt : null;
   const items: BudgetItem[] = [];
 
   // POs on an installment plan are counted as the plan pays them, not when released.
@@ -219,7 +246,7 @@ export async function loadBudgetMonth(ym: string): Promise<BudgetMonthData> {
     if (members.some((m) => planPrIds.has(m.id))) continue;
     const pr = members.find((m) => PROD_DEPTS.has(m.dept ?? "")) ?? members[0];
     const releasedAt = coerceChainLog(pr.chainLog).release_cash?.at;
-    if (!releasedAt || manilaYm(releasedAt) !== ym) continue;
+    if (!releasedAt || !inRange(manilaYMD(releasedAt))) continue;
     const po = coercePurchaseOrder(pr.po);
     if (!po) continue;
     const gross = poTotals(po).total;
@@ -242,7 +269,7 @@ export async function loadBudgetMonth(ym: string): Promise<BudgetMonthData> {
     where: { releasedAt: { not: null }, ...(cutoff ? { createdAt: cutoff } : {}) },
     select: { id: true, number: true, amount: true, releasedAt: true, status: true, purpose: true, liquidation: true },
   });
-  const releasedCrs = crs.filter((c) => RELEASED.has(c.status) && c.releasedAt && manilaYm(c.releasedAt) === ym);
+  const releasedCrs = crs.filter((c) => RELEASED.has(c.status) && c.releasedAt && inRange(manilaYMD(c.releasedAt.toISOString())));
   const tags = await loadCashBudgetLines(releasedCrs.map((c) => c.id));
   // A Cash Request an installment month went through, from before categories: the plan's line.
   const planLineOfCr = new Map<string, BudgetLineKey>();
@@ -269,17 +296,20 @@ export async function loadBudgetMonth(ym: string): Promise<BudgetMonthData> {
 
   // 3. Installments — cheques cleared, cash months marked paid, down payments.
   for (const p of plans) {
-    for (const x of installmentPaidIn(p, ym)) {
+    for (const x of months.flatMap((m) => installmentPaidIn(p, m.ym)).filter((x) => inRange(x.dateYMD))) {
       items.push({ line: planBudgetLine(p), source: "Installment", ref: p.supplier || "—", detail: x.what, dateYMD: x.dateYMD, amount: x.amount, href: "/installments" });
     }
   }
 
   // 4. Payroll — the departments' payroll for the month, and contracting payroll dated in it.
   try {
-    const rows = await prisma.payroll.findMany({ where: { month: ym } });
+    // A month's payroll has no day: a range with part of the month takes that share of it.
+    const rows = await prisma.payroll.findMany({ where: { month: { in: months.map((m) => m.ym) } } });
     for (const r of rows) {
-      const amt = Number(r.amount) || 0;
-      if (amt > 0) items.push({ line: "payroll", source: "Payroll", ref: r.dept, detail: r.note || "Department payroll", dateYMD: `${ym}-01`, amount: round2(amt), href: null });
+      const m = months.find((x) => x.ym === r.month);
+      const amt = (Number(r.amount) || 0) * (m?.share ?? 0);
+      const part = m && m.share < 1 ? ` (${Math.round(m.share * 100)}% of the month)` : "";
+      if (amt > 0) items.push({ line: "payroll", source: "Payroll", ref: r.dept, detail: (r.note || "Department payroll") + part, dateYMD: m!.fromYMD, amount: round2(amt), href: null });
     }
   } catch {
     // payroll table not migrated — nothing to count
@@ -289,7 +319,7 @@ export async function loadBudgetMonth(ym: string): Promise<BudgetMonthData> {
   const contractingIds: string[] = [];
   for (const [id, cls] of slim) {
     const c = readContracting(cls);
-    if (c.enabled && c.payroll.some((e) => e.date.startsWith(ym))) contractingIds.push(id);
+    if (c.enabled && c.payroll.some((e) => inRange(e.date.slice(0, 10)))) contractingIds.push(id);
   }
   if (contractingIds.length) {
     const qs = await prisma.quotation.findMany({ where: { id: { in: contractingIds } }, select: { id: true, quoteNumber: true } }).catch(() => []);
@@ -297,7 +327,7 @@ export async function loadBudgetMonth(ym: string): Promise<BudgetMonthData> {
   }
   for (const id of contractingIds) {
     for (const e of readContracting(slim.get(id)).payroll) {
-      if (!e.date.startsWith(ym) || !(e.amount > 0)) continue;
+      if (!inRange(e.date.slice(0, 10)) || !(e.amount > 0)) continue;
       items.push({ line: "payroll", source: "Contracting payroll", ref: numbers.get(id) ?? "Order", detail: e.description, dateYMD: e.date, amount: round2(e.amount), href: `/orders/${id}` });
     }
   }
@@ -307,7 +337,7 @@ export async function loadBudgetMonth(ym: string): Promise<BudgetMonthData> {
     .findMany({ where: { paid: true, paidAt: { not: null } }, select: { amount: true, paidAt: true, salespersonName: true, salesMonth: true } })
     .catch(() => []);
   for (const c of comms) {
-    if (!c.paidAt || manilaYm(c.paidAt) !== ym) continue;
+    if (!c.paidAt || !inRange(manilaYMD(c.paidAt.toISOString()))) continue;
     items.push({ line: "commissions", source: "Commission", ref: c.salespersonName, detail: `Sales of ${c.salesMonth}`, dateYMD: manilaYMD(c.paidAt.toISOString()), amount: round2(Number(c.amount) || 0), href: "/commissions" });
   }
 
@@ -321,7 +351,14 @@ export async function loadBudgetMonth(ym: string): Promise<BudgetMonthData> {
   items.sort((a, b) => BUDGET_LINES.findIndex((l) => l.key === a.line) - BUDGET_LINES.findIndex((l) => l.key === b.line) || a.dateYMD.localeCompare(b.dateYMD));
 
   return {
-    month: buildBudgetMonth(ym, sales, stored.targets, actuals),
+    month: buildBudgetMonth(
+      ym,
+      sales,
+      targetsForMonth(stored.schedule, months[months.length - 1].ym),
+      actuals,
+      // A whole single month uses its targets as they are; any other range sums them.
+      months.length === 1 && months[0].share === 1 ? undefined : rangeTargets(stored.schedule, fromYMD, toYMD, salesMap),
+    ),
     items,
     entries,
     entriesUpdatedAt: updatedAt?.toISOString() ?? null,
