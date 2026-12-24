@@ -1,6 +1,6 @@
 "use client";
 
-import { BUDGET_LINE_LABEL, CASH_BUDGET_LINES, spendBand, type BudgetLineKey } from "@/lib/budget";
+import { BUDGET_LINE_HINT, BUDGET_LINE_LABEL, CASH_BUDGET_LINES, spendBand, type BudgetLineKey } from "@/lib/budget";
 
 /** Each budget line's actual and target this month — shown to finance roles only. */
 export type BudgetUsage = Record<string, { actual: number; target: number }>;
@@ -46,6 +46,22 @@ export function BudgetCategorySelect({
         {!value && <option value="">— Pick what it&apos;s spent on —</option>}
         {CASH_BUDGET_LINES.map((k) => <option key={k} value={k}>{BUDGET_LINE_LABEL[k as BudgetLineKey]}</option>)}
       </select>
+      {value && BUDGET_LINE_HINT[value as BudgetLineKey] && (
+        <p className="text-[11px] text-muted-foreground" data-testid="budget-hint">{BUDGET_LINE_HINT[value as BudgetLineKey]}</p>
+      )}
+      <details className="text-[11px]">
+        <summary className="cursor-pointer text-primary hover:underline">What goes where?</summary>
+        <ul className="mt-1 space-y-1 rounded-md border bg-muted/30 p-2">
+          {CASH_BUDGET_LINES.map((k) => (
+            <li key={k} className={k === value ? "font-medium" : ""}>
+              <button type="button" className="text-left hover:text-primary" onClick={() => onChange(k)} title="Use this category">
+                <span className="font-semibold">{BUDGET_LINE_LABEL[k as BudgetLineKey]}</span>
+                <span className="text-muted-foreground"> — {BUDGET_LINE_HINT[k as BudgetLineKey]}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </details>
       {u && (
         <div className="space-y-0.5" data-testid="budget-usage">
           <div className="relative h-1.5 w-full rounded-full bg-muted">

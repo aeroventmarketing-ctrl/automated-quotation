@@ -59,6 +59,23 @@ export const BUDGET_GROUP_LABEL: Record<BudgetGroup, string> = {
  * Commissions page, income tax to the BIR, and the reserve / surplus are set
  * aside, not spent — none of those is a cash request.
  */
+/**
+ * What goes in each Cash Request budget category — shown under the picker. The
+ * owner: *"add a hint under each budget category explaining what goes there"*,
+ * after asking where a manpower meal allowance for an installation belongs.
+ */
+export const BUDGET_LINE_HINT: Partial<Record<BudgetLineKey, string>> = {
+  materials: "Costs of a specific job — materials and supplies bought for production or installation, and the installation crew's meal, travel-to-site and lodging allowances.",
+  payroll: "Regular salaries, wages, overtime, 13th month, SSS / PhilHealth / Pag-IBIG and staff benefits — not allowances tied to one job.",
+  rent: "Rent for the office, plant, warehouse or equipment.",
+  subscriptions: "Software, internet plans, phone plans and other monthly or yearly subscriptions.",
+  loans: "Bank loan amortization and supplier installment payments.",
+  marketing: "Ads, promotions, printed materials, exhibits, samples and client entertainment.",
+  utilities: "Electricity, water and the office's telephone bills.",
+  logistics: "Lalamove and couriers, fuel, tolls, parking and vehicle repair — moving goods, documents and staff.",
+  other: "Office supplies, permits and fees, repairs, and anything that doesn't fit the categories above.",
+};
+
 export const CASH_BUDGET_LINES: BudgetLineKey[] = ["materials", "payroll", "rent", "subscriptions", "loans", "marketing", "utilities", "logistics", "other"];
 
 export interface BudgetTarget { basis: TargetBasis; value: number }
