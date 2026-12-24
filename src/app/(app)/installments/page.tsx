@@ -9,6 +9,7 @@ import { getSuppliers } from "@/lib/suppliers";
 import { canKeepInstallments, canSeeInstallments, cashLinkOf, monthDue, monthState, planSummary } from "@/lib/installments";
 import { cashRequestStatuses, loadInstallmentPlans } from "@/lib/installments-data";
 import { loadBudgetMonth, loadTargets } from "@/lib/budget-data";
+import { targetsForMonth } from "@/lib/budget";
 import { InstallmentsBoard, type PlanView } from "./installments-board";
 
 export const dynamic = "force-dynamic";
@@ -64,7 +65,7 @@ export default async function InstallmentsPage({ searchParams }: { searchParams?
   });
 
   // The monthly ceiling for loans & installments: the budget's Loans target (lib/budget).
-  const loansTarget = (await loadTargets()).targets.loans;
+  const loansTarget = targetsForMonth((await loadTargets()).schedule, todayYMD.slice(0, 7)).loans;
   const ceiling = loansTarget.basis === "fixed"
     ? loansTarget.value
     : await loadBudgetMonth(todayYMD.slice(0, 7)).then((d) => d.month.rows.find((r) => r.key === "loans")?.target ?? 0).catch(() => 0);

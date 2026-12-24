@@ -5,18 +5,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import ExcelJS from "exceljs";
 import { COMPANY } from "@/lib/config";
-import { BUDGET_GROUP_LABEL, BUDGET_LINE_LABEL, isYm, ymLabel } from "@/lib/budget";
-import { loadBudgetMonth } from "@/lib/budget-data";
-import { budgetViewer, manilaToday } from "../budget-access";
+import { BUDGET_GROUP_LABEL, BUDGET_LINE_LABEL } from "@/lib/budget";
+import { loadBudgetRange } from "@/lib/budget-data";
+import { budgetPeriod, budgetViewer, manilaToday } from "../budget-access";
 
 export const runtime = "nodejs";
 
 export async function GET(req: NextRequest) {
   const who = await budgetViewer();
   if (!who.ok) return new NextResponse(who.message, { status: who.status });
-  const m = req.nextUrl.searchParams.get("m") ?? "";
-  const ym = isYm(m) ? m : manilaToday().slice(0, 7);
-  const { month, items } = await loadBudgetMonth(ym);
+  const q = req.nextUrl.searchParams;
+  const period = budgetPeriod({ m: q.get("m"), from: q.get("from"), to: q.get("to") });
+  const { month, items } = await loadBudgetRange(period.fromYMD, period.toYMD);
   const money = "#,##0.00";
 
   const wb = new ExcelJS.Workbook();
@@ -24,7 +24,7 @@ export async function GET(req: NextRequest) {
   ws.columns = [{ width: 36 }, { width: 14 }, { width: 16 }, { width: 16 }, { width: 10 }, { width: 14 }];
   const t = ws.addRow([COMPANY.name]);
   t.font = { bold: true, size: 14 };
-  ws.addRow([`Budget — ${ymLabel(ym)}`]).font = { bold: true };
+  ws.addRow([`Budget — ${period.label}`]).font = { bold: true };
   ws.addRow([`Sales net of VAT`, "", month.sales]).getCell(3).numFmt = money;
   ws.addRow([`Downloaded ${manilaToday()}`]);
   ws.addRow([]);
@@ -68,7 +68,7 @@ export async function GET(req: NextRequest) {
   return new NextResponse(buf, {
     headers: {
       "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      "Content-Disposition": `attachment; filename="budget-${ym}.xlsx"`,
+      "Content-Disposition": `attachment; filename="budget-${period.ym ?? `${period.fromYMD}_to_${period.toYMD}`}.xlsx"`,
       "Cache-Control": "no-store",
     },
   });

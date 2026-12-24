@@ -1,3 +1,24 @@
+## 2026-12-24 · Budget: any date range, and targets from a month onward
+
+The owner, on the Budget page: *"add an option to edit and set date. Available for admin, payment approver
+and accounting roles."* Clarified: a From–To date range, and targets that apply from a chosen month;
+Accounting uses the date range only (targets stay admin and Payment Approver).
+
+- **Set dates** (everyone who sees the budget): From / To → `?from=…&to=…` (up to a year). Actuals count
+  what falls inside the dates; % lines use the sales inside them; fixed lines (payroll, rent, subscriptions,
+  loans) count the share of each month's days inside them; a month's payroll entries likewise. Each month
+  uses the targets it had (`rangeTargets` — tested). Excel follows the dates. *Whole month* goes back.
+- **Edit targets → Apply from:** a month onward (default: the month on screen) — earlier months keep their
+  targets; a later dated set still takes over from its month — or *every month before the first dated
+  set*. Dated sets are listed with Edit and remove. Stored in `budget-targets` as `changes: [{from, lines}]`
+  — no migration; older data reads as one set for every month.
+- The Installments ceiling and Cash Requests' "used this month" use the month's own targets.
+
+Verified: `budget.test.ts`; on the role harness an admin set payroll ₱1.5M / logistics 4% from Jan 2027 —
+December kept ₱1,399,800, January showed ₱1,500,000; Accounting had no Edit targets, and Dec 1–15 showed
+payroll ₱677,323 (15/31) and only the Dec 5 cash request; Dec 20 – Jan 10 summed both months' targets
+(₱1,025,729) and downloaded as Excel.
+
 ## 2026-12-24 · Cash Requests: a hint for each Budget category
 
 The owner asked where a manpower meal allowance for an installation belongs (answer: Materials & direct

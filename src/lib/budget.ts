@@ -161,17 +161,24 @@ export interface BudgetMonth {
 
 const peso = (n: number) => "₱" + Math.round(n).toLocaleString("en-PH");
 
-export function buildBudgetMonth(ym: string, sales: number, targets: BudgetTargets, actuals: Partial<Record<BudgetLineKey, number>>): BudgetMonth {
+export function buildBudgetMonth(
+  ym: string,
+  sales: number,
+  targets: BudgetTargets,
+  actuals: Partial<Record<BudgetLineKey, number>>,
+  /** A date range's own target per line (`rangeTargets`), and how to describe it. */
+  override?: { amounts: Record<BudgetLineKey, number>; notes: Record<BudgetLineKey, string> },
+): BudgetMonth {
   const rows: BudgetRow[] = BUDGET_LINES.map((l) => {
     const t = targets[l.key];
-    const target = targetAmount(t, sales);
+    const target = override ? override.amounts[l.key] : targetAmount(t, sales);
     const actual = round2(actuals[l.key] ?? 0);
     return {
       key: l.key,
       label: l.label,
       group: l.group,
       source: l.source,
-      basisNote: t.basis === "pct" ? `${t.value}%` : peso(t.value),
+      basisNote: override ? override.notes[l.key] : t.basis === "pct" ? `${t.value}%` : peso(t.value),
       target,
       actual,
       pct: target > 0 ? Math.round((actual / target) * 1000) / 10 : null,
@@ -232,6 +239,107 @@ export function addMonthsYm(ym: string, k: number): string {
 export function ymLabel(ym: string, short = false): string {
   const [y, m] = ym.split("-").map(Number);
   return new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString("en-PH", { timeZone: "UTC", month: short ? "short" : "long", year: "numeric" });
+}
+
+// --- Targets that change from a month onward ---------------------------------------------
+
+/**
+ * The owner: *"add an option to edit and set date"* — targets that take effect
+ * from a chosen month, so earlier months keep the targets they had. `base`
+ * applies to every month before the first change.
+ */
+export interface TargetSchedule {
+  base: BudgetTargets;
+  changes: { from: string; targets: BudgetTargets }[];
+}
+
+export function coerceSchedule(v: unknown): TargetSchedule {
+  const raw = (v && typeof v === "object" ? v : {}) as { changes?: unknown };
+  const changes = Array.isArray(raw.changes)
+    ? (raw.changes as Record<string, unknown>[])
+        .filter((c) => c && typeof c === "object" && typeof c.from === "string" && isYm(c.from))
+        .map((c) => ({ from: c.from as string, targets: coerceTargets(c) }))
+    : [];
+  const byFrom = new Map(changes.map((c) => [c.from, c] as const)); // one set per month — the last wins
+  return { base: coerceTargets(v), changes: [...byFrom.values()].sort((a, b) => a.from.localeCompare(b.from)) };
+}
+
+/** The targets in force in a month. */
+export function targetsForMonth(s: TargetSchedule, ym: string): BudgetTargets {
+  let t = s.base;
+  for (const c of s.changes) if (c.from <= ym) t = c.targets;
+  return t;
+}
+
+// --- A date range ------------------------------------------------------------------------
+
+export const isYmdStr = (s: string) => /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(s);
+export const daysInMonth = (ym: string) => {
+  const [y, m] = ym.split("-").map(Number);
+  return new Date(Date.UTC(y, m, 0)).getUTCDate();
+};
+export const monthStart = (ym: string) => `${ym}-01`;
+export const monthEnd = (ym: string) => `${ym}-${String(daysInMonth(ym)).padStart(2, "0")}`;
+
+/** Each month a range touches, with the share of its days inside the range. */
+export function monthsInRange(fromYMD: string, toYMD: string): { ym: string; fromYMD: string; toYMD: string; share: number }[] {
+  const out: { ym: string; fromYMD: string; toYMD: string; share: number }[] = [];
+  for (let ym = fromYMD.slice(0, 7); ym <= toYMD.slice(0, 7); ym = addMonthsYm(ym, 1)) {
+    const a = fromYMD > monthStart(ym) ? fromYMD : monthStart(ym);
+    const b = toYMD < monthEnd(ym) ? toYMD : monthEnd(ym);
+    const days = Number(b.slice(8)) - Number(a.slice(8)) + 1;
+    out.push({ ym, fromYMD: a, toYMD: b, share: days / daysInMonth(ym) });
+    if (out.length > 240) break;
+  }
+  return out;
+}
+
+/** "Dec 1 – 15, 2026", "Nov 20, 2026 – Jan 5, 2027", or the month's name when it is a whole month. */
+export function rangeLabel(fromYMD: string, toYMD: string): string {
+  if (fromYMD === monthStart(fromYMD.slice(0, 7)) && toYMD === monthEnd(fromYMD.slice(0, 7))) return ymLabel(fromYMD.slice(0, 7));
+  const d = (ymd: string, o: Intl.DateTimeFormatOptions) => new Date(`${ymd}T00:00:00Z`).toLocaleDateString("en-PH", { timeZone: "UTC", ...o });
+  if (fromYMD.slice(0, 4) !== toYMD.slice(0, 4)) return `${d(fromYMD, { month: "short", day: "numeric", year: "numeric" })} – ${d(toYMD, { month: "short", day: "numeric", year: "numeric" })}`;
+  if (fromYMD.slice(0, 7) !== toYMD.slice(0, 7)) return `${d(fromYMD, { month: "short", day: "numeric" })} – ${d(toYMD, { month: "short", day: "numeric", year: "numeric" })}`;
+  return `${d(fromYMD, { month: "short", day: "numeric" })} – ${Number(toYMD.slice(8))}, ${toYMD.slice(0, 4)}`;
+}
+
+/**
+ * Each line's target over a date range: month by month, with the targets in
+ * force that month — a % line on the sales inside the range that month, a fixed
+ * line by the share of the month's days inside the range.
+ */
+export function rangeTargets(
+  s: TargetSchedule,
+  fromYMD: string,
+  toYMD: string,
+  salesByYm: Map<string, number>,
+): { amounts: Record<BudgetLineKey, number>; notes: Record<BudgetLineKey, string> } {
+  const months = monthsInRange(fromYMD, toYMD);
+  const amounts = {} as Record<BudgetLineKey, number>;
+  const notes = {} as Record<BudgetLineKey, string>;
+  for (const l of BUDGET_LINES) {
+    let sum = 0;
+    const seen = new Set<string>();
+    let prorated = false;
+    for (const m of months) {
+      const t = targetsForMonth(s, m.ym)[l.key];
+      seen.add(t.basis === "pct" ? `${t.value}%` : peso(t.value));
+      if (t.basis === "pct") sum += ((salesByYm.get(m.ym) ?? 0) * t.value) / 100;
+      else {
+        sum += t.value * m.share;
+        if (m.share < 1) prorated = true;
+      }
+    }
+    amounts[l.key] = round2(sum);
+    const parts = [...seen];
+    const fixed = parts[0]?.startsWith("₱");
+    notes[l.key] = parts.length > 1
+      ? `${parts.join(" → ")} (changed in the range)`
+      : fixed
+        ? `${parts[0]} a month${months.length > 1 || prorated ? ` × ${round2(months.reduce((a, m) => a + m.share, 0))} months` : ""}`
+        : parts[0] ?? "";
+  }
+  return { amounts, notes };
 }
 
 // --- Installments against their ceiling --------------------------------------------------

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_TARGETS, addMonthsYm, buildBudgetMonth, canEditBudget, canSeeBudget, coerceTargets, commitmentsByMonth,
   installmentPaidIn, monthsOverCeiling, planBudgetLine, planCommitment, spendBand, surplusBand, targetAmount, type PlanCommitment,
+  coerceSchedule, monthsInRange, rangeLabel, rangeTargets, round2, targetsForMonth,
 } from "./budget";
 import { buildSchedule, coercePlan, type InstallmentPlan } from "./installments";
 
@@ -111,5 +112,37 @@ describe("what an installment plan paid in a month", () => {
     const p = structuredClone(plan);
     p.months[0].extra = 250;
     expect(planCommitment(p).months.map((m) => m.amount)).toEqual([10_250, 10_000, 10_000]);
+  });
+});
+
+describe("targets from a month onward, and date ranges", () => {
+  const jan = { ...DEFAULT_TARGETS, payroll: { basis: "fixed" as const, value: 1_500_000 }, materials: { basis: "pct" as const, value: 35 } };
+  const s = coerceSchedule({ lines: {}, changes: [{ from: "2027-01", lines: jan }, { from: "bad" }] });
+
+  it("a change applies from its month; earlier months keep the old targets", () => {
+    expect(s.changes.map((c) => c.from)).toEqual(["2027-01"]);
+    expect(targetsForMonth(s, "2026-12").payroll.value).toBe(1_399_800);
+    expect(targetsForMonth(s, "2027-01").payroll.value).toBe(1_500_000);
+    expect(targetsForMonth(s, "2027-06").materials.value).toBe(35);
+  });
+
+  it("months in a range and their share of days", () => {
+    expect(monthsInRange("2026-12-01", "2026-12-15")).toEqual([{ ym: "2026-12", fromYMD: "2026-12-01", toYMD: "2026-12-15", share: 15 / 31 }]);
+    expect(monthsInRange("2026-11-16", "2027-01-31").map((m) => [m.ym, m.fromYMD, m.toYMD])).toEqual([
+      ["2026-11", "2026-11-16", "2026-11-30"], ["2026-12", "2026-12-01", "2026-12-31"], ["2027-01", "2027-01-01", "2027-01-31"],
+    ]);
+    expect(rangeLabel("2026-12-01", "2026-12-31")).toBe("December 2026");
+    expect(rangeLabel("2026-12-01", "2026-12-15")).toBe("Dec 1 – 15, 2026");
+  });
+
+  it("a range's target: % lines on each month's sales, fixed lines by the share of days, each month's own targets", () => {
+    const t = rangeTargets(s, "2026-12-01", "2027-01-31", new Map([["2026-12", 1_000_000], ["2027-01", 2_000_000]]));
+    expect(t.amounts.materials).toBe(370_000 + 700_000);
+    expect(t.amounts.payroll).toBe(1_399_800 + 1_500_000);
+    expect(t.notes.payroll).toBe("₱1,399,800 → ₱1,500,000 (changed in the range)");
+    const half = rangeTargets(s, "2026-12-01", "2026-12-15", new Map([["2026-12", 500_000]]));
+    expect(half.amounts.rent).toBe(round2((240_000 * 15) / 31));
+    expect(half.amounts.materials).toBe(185_000);
+    expect(half.notes.rent).toBe("₱240,000 a month × 0.48 months");
   });
 });

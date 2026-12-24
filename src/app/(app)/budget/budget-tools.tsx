@@ -1,14 +1,15 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Pencil, Plus, Printer, Trash2, X } from "lucide-react";
+import { CalendarRange, Pencil, Plus, Printer, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
-import { BUDGET_GROUP_LABEL, BUDGET_LINES, BUDGET_LINE_LABEL, DEFAULT_TARGETS, targetAmount, type BudgetTargets } from "@/lib/budget";
+import { BUDGET_GROUP_LABEL, BUDGET_LINES, BUDGET_LINE_LABEL, DEFAULT_TARGETS, isYm, targetAmount, targetsForMonth, ymLabel, type BudgetTargets, type TargetSchedule } from "@/lib/budget";
 import type { BudgetEntry } from "@/lib/budget-data";
-import { addBudgetEntry, removeBudgetEntry, saveBudgetTargets } from "./actions";
+import { addBudgetEntry, removeBudgetEntry, removeBudgetTargetChange, saveBudgetTargets } from "./actions";
 
 const peso = (n: number) => "₱" + n.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const day = (ymd: string) => new Date(`${ymd}T00:00:00+08:00`).toLocaleDateString("en-PH", { timeZone: "Asia/Manila", month: "short", day: "numeric", year: "numeric" });
@@ -29,11 +30,29 @@ export function PrintButton() {
 
 // --- Edit targets ------------------------------------------------------------------------
 
-export function EditTargets({ targets }: { targets: BudgetTargets }) {
+/**
+ * Edit targets — the admin and the Payment Approver. The owner: *"add an option
+ * to edit and set date"*: the targets take effect from a chosen month (earlier
+ * months keep theirs), or apply to every month before the first scheduled set.
+ */
+export function EditTargets({ schedule, viewYm }: { schedule: TargetSchedule; viewYm: string }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const init = () => Object.fromEntries(BUDGET_LINES.map((l) => [l.key, { basis: targets[l.key].basis as string, value: String(targets[l.key].value) }]));
+  /** "start", or the month the targets take effect from. */
+  const [from, setFrom] = useState<string>(viewYm);
+  const targetsAt = (f: string): BudgetTargets => (f === "start" ? schedule.base : targetsForMonth(schedule, f));
+  const formOf = (targets: BudgetTargets) => Object.fromEntries(BUDGET_LINES.map((l) => [l.key, { basis: targets[l.key].basis as string, value: String(targets[l.key].value) }]));
+  const init = () => formOf(targetsAt(from));
   const [form, setForm] = useState<Record<string, { basis: string; value: string }>>(init);
+  const pickFrom = (f: string) => { setFrom(f); setForm(formOf(targetsAt(f))); };
+  const later = from === "start" ? schedule.changes : schedule.changes.filter((c) => c.from > from);
+  const removeChange = (f: string) =>
+    start(async () => {
+      if (!window.confirm(`Remove the targets set from ${ymLabel(f)}? Those months go back to the set before it.`)) return;
+      const e = await run(() => removeBudgetTargetChange(f));
+      setErr(e);
+      if (!e) router.refresh();
+    });
   const [sample, setSample] = useState("7000000");
   const [err, setErr] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -49,7 +68,7 @@ export function EditTargets({ targets }: { targets: BudgetTargets }) {
 
   const save = () =>
     start(async () => {
-      const e = await run(() => saveBudgetTargets(form));
+      const e = await run(() => saveBudgetTargets(form, from));
       setErr(e);
       if (!e) {
         setOpen(false);
@@ -59,7 +78,7 @@ export function EditTargets({ targets }: { targets: BudgetTargets }) {
 
   if (!open) {
     return (
-      <Button variant="outline" size="sm" onClick={() => { setForm(init()); setErr(null); setOpen(true); }}>
+      <Button variant="outline" size="sm" onClick={() => { setFrom(viewYm); setForm(formOf(targetsAt(viewYm))); setErr(null); setOpen(true); }}>
         <Pencil className="mr-1 h-4 w-4" />Edit targets
       </Button>
     );
@@ -74,8 +93,47 @@ export function EditTargets({ targets }: { targets: BudgetTargets }) {
           </div>
           <p className="text-sm text-muted-foreground">
             Each line is a % of the month&apos;s sales (net of VAT) or a fixed peso amount. The retained surplus is whatever is left.
-            Changes apply to every month, past months included, and are kept in the change list.
+            Every change is kept in the change list.
           </p>
+          <div className="space-y-1.5 rounded-md border p-2 text-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium">Apply from</span>
+              <label className="inline-flex items-center gap-1">
+                <input type="radio" name="from" checked={from !== "start"} onChange={() => pickFrom(viewYm)} />
+                <Input
+                  type="month"
+                  aria-label="Targets start from month"
+                  value={from === "start" ? viewYm : from}
+                  onChange={(e) => isYm(e.target.value) && pickFrom(e.target.value)}
+                  className="h-8 w-40"
+                />
+                <span className="text-muted-foreground">onward</span>
+              </label>
+              <label className="inline-flex items-center gap-1">
+                <input type="radio" name="from" checked={from === "start"} onChange={() => pickFrom("start")} aria-label="Every month" />
+                {schedule.changes.length ? `every month before ${ymLabel(schedule.changes[0].from)}` : "every month"}
+              </label>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {from === "start"
+                ? "Changes the targets of every month that no dated set covers."
+                : `${ymLabel(from)} and the months after it use these targets; earlier months keep theirs.`}
+              {later.length > 0 && ` A set already starting ${later.map((c) => ymLabel(c.from)).join(", ")} still takes over from its month.`}
+            </p>
+            {schedule.changes.length > 0 && (
+              <ul className="space-y-0.5 text-xs">
+                {schedule.changes.map((c) => (
+                  <li key={c.from} className="flex items-center gap-2">
+                    <span>Targets set from <b>{ymLabel(c.from)}</b></span>
+                    <button type="button" className="text-primary hover:underline" onClick={() => pickFrom(c.from)}>Edit</button>
+                    <button type="button" className="text-muted-foreground hover:text-destructive" onClick={() => removeChange(c.from)} disabled={pending} aria-label={`Remove the targets from ${ymLabel(c.from)}`}>
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
           {(["variable", "fixed", "setaside"] as const).map((g) => (
             <div key={g} className="space-y-1">
               <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{BUDGET_GROUP_LABEL[g]}</div>
@@ -128,6 +186,42 @@ export function EditTargets({ targets }: { targets: BudgetTargets }) {
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+// --- Date range --------------------------------------------------------------------------
+
+/**
+ * Show the budget for any dates — the owner: *"add an option to … set date"*.
+ * Everyone who can see the budget (admin, Payment Approver, Accounting) can use it.
+ */
+export function BudgetDateRange({ fromYMD, toYMD, isRange }: { fromYMD: string; toYMD: string; isRange: boolean }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(isRange);
+  const [from, setFrom] = useState(fromYMD);
+  const [to, setTo] = useState(toYMD);
+  if (!open) {
+    return (
+      <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+        <CalendarRange className="mr-1 h-4 w-4" />Set dates
+      </Button>
+    );
+  }
+  const ok = /^\d{4}-\d{2}-\d{2}$/.test(from) && /^\d{4}-\d{2}-\d{2}$/.test(to);
+  return (
+    <form
+      className="flex flex-wrap items-center gap-1.5 rounded-md border px-2 py-1 text-sm"
+      onSubmit={(e) => { e.preventDefault(); if (ok) router.push(`/budget?from=${from}&to=${to}`); }}
+    >
+      <CalendarRange className="h-4 w-4 text-muted-foreground" />
+      <Input type="date" aria-label="From date" value={from} onChange={(e) => setFrom(e.target.value)} className="h-8 w-36" />
+      <span className="text-muted-foreground">to</span>
+      <Input type="date" aria-label="To date" value={to} onChange={(e) => setTo(e.target.value)} className="h-8 w-36" />
+      <Button type="submit" size="sm" className="h-8" disabled={!ok}>Show</Button>
+      {isRange
+        ? <Button asChild variant="ghost" size="sm" className="h-8"><Link href={`/budget?m=${toYMD.slice(0, 7)}`}>Whole month</Link></Button>
+        : <Button type="button" variant="ghost" size="sm" className="h-8" onClick={() => setOpen(false)} aria-label="Close"><X className="h-4 w-4" /></Button>}
+    </form>
   );
 }
 
