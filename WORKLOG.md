@@ -1,3 +1,25 @@
+## 2026-12-28 · My Dashboard: Change to return and Overspend tiles
+
+The owner: *"Add 1 tile after reconciled by hand for mark change return, once clicked it will show all PO and
+Cash Vouchers that change must be returned"* and *"after mark change return tile add overspend tile … all PO
+and Cash Voucher for refund."* Clarified: only approved discrepancies not yet settled; the same viewers as
+Reconciled by hand; count + total, with the mark button on each row.
+
+- **Change to return** and **Overspend** tiles right after *Reconciled by hand* (Admin, Payment Approver,
+  Accounting): the count and the peso total. Click → the list full-width below: kind (PO / Requisition /
+  Cash), PO or voucher number, supplier or purpose, the amount to return / refund, PO-voucher vs spent, and
+  who approved; the number and name open the record. Oldest approval first.
+- Each row has **Mark change returned** / **Mark overspend settled** (cash: *reimbursed*) for Accounting and
+  an admin — the same `settleReconciliation` / `settleCashLiquidation` the record's own button calls, so who
+  may settle and what settling does are unchanged. The Payment Approver sees the list without the button
+  (as on the record).
+- A combined PO is listed once (`getPendingSettlements` in lib/manual-reconciliations).
+
+Verified on the role harness: Accounting saw Change to return 2 (₱1,160 — a PO ₱960 and a voucher ₱200) and
+Overspend 2 (₱629.40); an unapproved and an already-settled PO were left out; marking the PO dropped the
+tile to 1 / ₱200 and stamped it settled with the note; the Payment Approver had no mark buttons; Sales saw
+no tiles.
+
 ## 2026-12-24 · Budget: any date range, and targets from a month onward
 
 The owner, on the Budget page: *"add an option to edit and set date. Available for admin, payment approver

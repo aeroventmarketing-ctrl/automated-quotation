@@ -24,9 +24,10 @@ import type { TaskArea } from "@/lib/my-dashboard";
 import { getExpensesReport, getExpenseCheckRecon } from "../management/pnl-actions";
 import { ExpenseCheckReconCard } from "./expense-check-recon";
 import { ExpensesReport } from "./expenses-report";
-import { getManualReconciliations, getUnreconciledCounts } from "@/lib/manual-reconciliations";
+import { getManualReconciliations, getPendingSettlements, getUnreconciledCounts } from "@/lib/manual-reconciliations";
 import { UnreconciledCard } from "./unreconciled-card";
 import { ManualReconcileCard } from "./manual-reconcile-card";
+import { SettlementCard } from "./settlement-card";
 import { getLowStock } from "@/lib/low-stock";
 import { StockAlertsCards } from "./stock-alerts-cards";
 import { ShowMoreList } from "./show-more-list";
@@ -165,6 +166,10 @@ export default async function MyDashboardPage() {
   const canSeeManualRecon = admin || isAccounting || userHasWorkflowRole(assignments, user.id, "payment_approver" as WorkflowRoleKey);
   const manualRecon = canSeeManualRecon ? await getManualReconciliations().catch(() => []) : null;
   const manualReconCard = manualRecon ? <ManualReconcileCard rows={manualRecon} /> : null;
+  // Approved discrepancies still to settle — change to return, overspend to refund —
+  // beside "Reconciled by hand", for the same viewers. Marking is for those the
+  // settle actions already allow: Accounting and an admin.
+  const settlements = canSeeManualRecon ? await getPendingSettlements().catch(() => ({ change: [], over: [] })) : null;
   // Outstanding reconciliation backlog — POs / vouchers that can be reconciled
   // but haven't been. Shown as its own tiles beside "Reconciled by hand".
   const unrecon = canSeeManualRecon
@@ -270,6 +275,12 @@ export default async function MyDashboardPage() {
         </Link>
       )}
       {manualReconCard}
+      {settlements && (
+        <>
+          <SettlementCard rows={settlements.change} kind="change" canSettle={admin || isAccounting} />
+          <SettlementCard rows={settlements.over} kind="over" canSettle={admin || isAccounting} />
+        </>
+      )}
       {unrecon && (
         <>
           {/* The owner: *"copy the behavior to be same as Reconciled by hand"*.
