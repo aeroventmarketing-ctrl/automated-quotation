@@ -18,10 +18,11 @@
  * the Payment Approver or an Admin), is also excluded (it's been handled). Each row
  * keeps who recorded it, their designation, and the date/time.
  */
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { coercePurchaseOrder, poTotals } from "@/lib/purchase-order";
-import { coerceReconciliation, isReconciled, canReconcileAt } from "@/lib/purchase-reconcile";
-import { coerceLiquidation, isLiquidated, canLiquidateAt, type CashRequestStatus } from "@/lib/cash-request";
+import { coercePurchaseOrder, poHasEwt, poTotals } from "@/lib/purchase-order";
+import { coerceReconciliation, isReconciled, canReconcileAt, reconcileTotals } from "@/lib/purchase-reconcile";
+import { coerceLiquidation, isLiquidated, canLiquidateAt, liquidationVariance, type CashRequestStatus } from "@/lib/cash-request";
 import { isDeptRequisition, type PRStatus } from "@/lib/purchasing";
 import { poBatchId } from "@/lib/purchase-batch";
 import { formatDateTime } from "@/lib/utils";
@@ -257,4 +258,91 @@ export async function getUnreconciledCounts(): Promise<{
   voucherRows.sort(newestFirst);
 
   return { pos: poRows.length, vouchers: voucherRows.length, poRows, voucherRows };
+}
+
+/**
+ * Approved discrepancies still waiting to be settled — the two tiles beside
+ * "Reconciled by hand". The owner: *"Add 1 tile … for mark change return … once
+ * clicked it will show all PO and Cash Vouchers that change must be returned"*,
+ * and *"overspend tile … all PO and Cash Voucher for refund"*. Clarified: only
+ * those whose discrepancy is approved and not yet marked settled — exactly the
+ * ones that show "Mark change returned" / "Mark overspend settled".
+ */
+export interface SettlementRow {
+  id: string;
+  kind: "PO" | "Requisition" | "Cash";
+  /** The record the settle action is called on: the request holding the reconciliation, or the cash request. */
+  targetId: string;
+  ref: string;
+  title: string;
+  /** Change to return, or the overspend to refund — always positive. */
+  amount: number;
+  /** Voucher / PO amount vs what was spent. */
+  voucher: number;
+  actual: number;
+  approvedLabel: string;
+  approvedAtISO: string;
+  href: string;
+}
+
+const stampLabel = (s?: { byName: string; role: string; at: string }): string =>
+  s ? `${s.byName || "—"}${s.role ? ` (${s.role})` : ""}${s.at ? ` · ${formatDateTime(new Date(s.at))}` : ""}` : "";
+
+export async function getPendingSettlements(): Promise<{ change: SettlementRow[]; over: SettlementRow[] }> {
+  const [prs, crs] = await Promise.all([
+    prisma.purchaseRequest
+      .findMany({ where: { reconciliation: { not: Prisma.AnyNull } }, select: { id: true, kind: true, mrfId: true, po: true, reconciliation: true } })
+      .catch(() => []),
+    prisma.cashRequest
+      .findMany({ where: { liquidation: { not: Prisma.AnyNull } }, select: { id: true, number: true, purpose: true, amount: true, status: true, liquidation: true } })
+      .catch(() => []),
+  ]);
+  const change: SettlementRow[] = [];
+  const over: SettlementRow[] = [];
+  const seenPo = new Set<string>();
+  for (const pr of prs) {
+    const r = coerceReconciliation(pr.reconciliation);
+    if (!isReconciled(r) || !r.approval || r.settled) continue;
+    const po = coercePurchaseOrder(pr.po);
+    const vatMode = r.vatMode ?? (po && !poHasEwt(po) ? "exclusive" : "inclusive");
+    const t = reconcileTotals(r.lines!, vatMode);
+    if (t.status === "balanced") continue;
+    const key = purchaseOrderKey(pr.id, pr.po);
+    if (seenPo.has(key)) continue;
+    seenPo.add(key);
+    (t.status === "change" ? change : over).push({
+      id: `pr-${pr.id}`,
+      kind: isDeptRequisition(pr) ? "Requisition" : "PO",
+      targetId: pr.id,
+      ref: po?.poNumber || "—",
+      title: po?.supplier?.company || "",
+      amount: Math.abs(t.variance),
+      voucher: t.voucher,
+      actual: t.actual,
+      approvedLabel: stampLabel(r.approval),
+      approvedAtISO: r.approval.at,
+      href: `/purchasing?req=${pr.id}`,
+    });
+  }
+  for (const cr of crs) {
+    const l = coerceLiquidation(cr.liquidation);
+    if (!isLiquidated(l) || !l.approval || l.settled || cr.status === "SETTLED") continue;
+    const v = liquidationVariance(Number(cr.amount) || 0, l);
+    if (v.status === "balanced") continue;
+    (v.status === "change" ? change : over).push({
+      id: `cr-${cr.id}`,
+      kind: "Cash",
+      targetId: cr.id,
+      ref: cr.number,
+      title: cr.purpose || "",
+      amount: Math.abs(v.variance),
+      voucher: v.released,
+      actual: v.spent,
+      approvedLabel: stampLabel(l.approval),
+      approvedAtISO: l.approval.at,
+      href: `/cash-requests?id=${cr.id}`,
+    });
+  }
+  const oldestFirst = (a: SettlementRow, b: SettlementRow) => a.approvedAtISO.localeCompare(b.approvedAtISO);
+  return { change: change.sort(oldestFirst), over: over.sort(oldestFirst) };
 }
