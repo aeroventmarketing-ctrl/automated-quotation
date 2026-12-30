@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { Download, Pencil, PenLine, Trash2, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Download, Pencil, PenLine, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatCurrency } from "@/lib/utils";
@@ -204,6 +204,8 @@ export function ChequeWriterPanel({ cheques, payees, savedPayees }: { cheques: W
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
+  // Written checks start hidden — the owner: "standard view is hidden".
+  const [showList, setShowList] = useState(false);
   const shown = q.trim() ? cheques.filter((c) => `${c.payee} ${c.checkNo} ${c.poNumber ?? ""}`.toLowerCase().includes(q.trim().toLowerCase())) : cheques;
 
   async function forget(name: string) {
@@ -243,10 +245,16 @@ export function ChequeWriterPanel({ cheques, payees, savedPayees }: { cheques: W
       {cheques.length > 0 && (
         <>
           <div className="flex items-center justify-between gap-2 pt-1">
-            <span className="text-xs font-medium text-muted-foreground">Written checks ({cheques.length})</span>
-            <Input className="h-8 w-56" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search payee, check no., PO" aria-label="Search written checks" />
+            <button type="button" onClick={() => setShowList((v) => !v)} aria-expanded={showList}
+              className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground">
+              {showList ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+              Written checks ({cheques.length}) · {showList ? "Hide" : "Show"}
+            </button>
+            {showList && (
+              <Input className="h-8 w-56" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search payee, check no., PO" aria-label="Search written checks" />
+            )}
           </div>
-          <ChequeList cheques={shown} payees={payees} />
+          {showList && <ChequeList cheques={shown} payees={payees} />}
         </>
       )}
     </section>

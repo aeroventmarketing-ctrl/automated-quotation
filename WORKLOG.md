@@ -1,3 +1,8 @@
+## 2026-12-30 · Check writer: written checks collapsed by default
+
+The owner: *"written checks should be collapsible, standard view is hidden."* On Check Monitoring the
+**Written checks (n) · Show** line opens the list and its search; **Hide** folds it again. Starts hidden.
+
 ## 2026-12-30 · Check writer on the owner's check template
 
 The owner uploaded `CHEQUE PRINTING 2025_template.xlsx`: *"Use this to make a check writer … Do not change
