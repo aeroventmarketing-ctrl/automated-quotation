@@ -157,6 +157,16 @@ const budgetSettings: Counter = async () => {
   return { n: r._count._all, at: r._max.updatedAt };
 };
 
+/** Checks written with the check writer (lib/cheque-data) and the payees it remembers. */
+const writtenCheques: Counter = async () => {
+  const r = await prisma.appSetting.aggregate({
+    where: { key: { startsWith: "cheque" } },
+    _count: { _all: true },
+    _max: { updatedAt: true },
+  });
+  return { n: r._count._all, at: r._max.updatedAt };
+};
+
 /**
  * Which tables each page is built from.
  *
@@ -183,9 +193,9 @@ const SCOPES: Record<ChangeScope, Counter[]> = {
    * is showing several departments what the others have just done.
    */
   "order-detail": [oneQuotation, purchaseRequestsOfOrder, stockActions, stockItems],
-  purchasing: [purchaseRequests],
+  purchasing: [purchaseRequests, writtenCheques],
   // …plus the installment plans' cheques (lib/installments — one AppSetting row each).
-  checks: [purchaseRequests, installmentPlans],
+  checks: [purchaseRequests, installmentPlans, writtenCheques],
   requisitions: [purchaseRequests],
   "cash-requests": [cashRequests, budgetSettings],
   // Supplier installment plans live in AppSetting; their cash months follow Cash Requests.

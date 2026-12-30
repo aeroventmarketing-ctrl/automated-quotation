@@ -1,3 +1,33 @@
+## 2026-12-30 · Check writer on the owner's check template
+
+The owner uploaded `CHEQUE PRINTING 2025_template.xlsx`: *"Use this to make a check writer … Do not change
+anything, do not change the row width, column height, font size, font type and other features. … operator
+will input name and number. Program will automatically populate words."* From the Approved and Budgeted PO
+tabs (supplier as payee, check date = today + the supplier's terms, editable, amount auto) and from Check
+Monitoring (any payee). Clarified: Excel output; save the written check on the PO, and new payees for future
+use; amount = net after EWT; Accounting, Payment Approver and admin.
+
+- The template moved, byte for byte, to `templates/cheque-template.xlsx` (shipped with the download route).
+  The download is the **JAYR 2025** sheet (the RONALDO BASAL JR sample) with only its cells' contents
+  changed: B2 payee, J1–S1 the date's digits (MM DD YYYY), J2 amount, A3 amount in words. It is edited as XML
+  (like the BIR receipts), so widths, heights, merges, fonts, styles, margins and printer settings stay the
+  template's. The other payees' sheets are left out, so the file opens on the check. A test enforces this.
+- Words in the workbook's own style: `EIGHT THOUSAND FOUR HUNDRED NINETY EIGHT AND 44/100`,
+  `… PESOS ONLY` for whole pesos (lib/cheque `chequeWords`, tested against the sheets' samples).
+- **Write check** on PO cards in Approved and Budgeted (Purchasing page). It fills in the supplier, the date as
+  today + the days in the PO's payment terms ("30 days upon delivery" → +30; none → today), and the net
+  after EWT; all are editable. Save & download, or Save. The PO's written checks list under it with download /
+  edit / remove. Only records the check: attaching the check photo and the purchasing chain are unchanged.
+- **Check writer** on Check Monitoring: any payee (suppliers + saved payees in the name list), every written
+  check with search, download, edit and remove. A payee who isn't a supplier is remembered (`cheque-payees`)
+  and can be forgotten.
+- Stored as `cheque:<id>` AppSetting rows, so no migration. Auto-refresh watches them on both pages.
+
+Verified on the role harness: as Accounting, a VIS PO with "30 days upon delivery" offered 2027-01-29 and
+₱5,782.35 (net) → FIVE THOUSAND SEVEN HUNDRED EIGHTY TWO AND 35/100. Save & download gave the JAYR 2025
+sheet filled in; a new payee JUAN DELA CRUZ ₱15,000 → FIFTEEN THOUSAND PESOS ONLY was saved and remembered.
+The Payment Approver and admin see both; the Purchaser and Sales see neither.
+
 ## 2026-12-28 · My Dashboard: Change to return and Overspend tiles
 
 The owner: *"Add 1 tile after reconciled by hand for mark change return, once clicked it will show all PO and

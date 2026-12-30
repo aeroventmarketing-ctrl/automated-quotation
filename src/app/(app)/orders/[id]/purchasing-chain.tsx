@@ -11,6 +11,7 @@ import { PurchaseReturnsPanel } from "../../purchasing/purchase-returns-panel";
 import { PurchaseReconcilePanel } from "../../purchasing/purchase-reconcile-panel";
 import { AdminPurchaseOverride } from "../../purchasing/admin-purchase-override";
 import { VoucherCheckControl } from "../../purchasing/voucher-check-control";
+import { WriteCheckButton } from "../../checks/cheque-writer";
 import type { CashPayment } from "@/lib/cash-payment";
 import { PurchaseDueControl } from "../../purchasing/purchase-due-control";
 import { SupplierPaymentsPanel } from "../../purchasing/supplier-payments-panel";
@@ -788,6 +789,10 @@ export function PurchasingChain({
                       // Settled in cash — a green badge instead of the amber nag.
                       cashPaid={r.cashPaid ?? null}
                     />
+                    {/* Write the check (Purchasing page, Approved / Budgeted only — ChequeProvider). */}
+                    {showSupplier && showAmounts && (
+                      <WriteCheckButton prId={r.id} poNumber={r.po.poNumber} supplier={r.po.supplier.company} net={poTotals(r.po).net} termsText={r.po.remarks} />
+                    )}
                   </div>
                   {/* The Purchaser through the Pending and Approved tabs, an admin
                       always — lib/po-edit-access. */}
