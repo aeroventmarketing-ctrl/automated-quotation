@@ -13,6 +13,10 @@ import { CashPositionPanel } from "./cash-position-panel";
 import { InstallmentCheques } from "./installment-cheques";
 import { installmentChequeRows, installmentChequeTotals } from "@/lib/installments";
 import { loadInstallmentPlans } from "@/lib/installments-data";
+import { ChequeWriterPanel } from "./cheque-writer";
+import { getSavedPayees, listCheques } from "@/lib/cheque-data";
+import { canWriteCheques, mergePayees } from "@/lib/cheque";
+import { getSuppliers } from "@/lib/suppliers";
 
 export const dynamic = "force-dynamic";
 
@@ -59,7 +63,18 @@ export default async function ChecksPage() {
 
   const todayYMD = new Intl.DateTimeFormat("en-CA", { timeZone: PH_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 
-  const [rows, plans] = await Promise.all([loadCheckRegister(todayYMD), loadInstallmentPlans()]);
+  const canWrite = canWriteCheques(cashActor);
+  const [rows, plans, cheques, savedPayees, suppliers] = await Promise.all([
+    loadCheckRegister(todayYMD),
+    loadInstallmentPlans(),
+    canWrite ? listCheques() : Promise.resolve([]),
+    canWrite ? getSavedPayees() : Promise.resolve([]),
+    canWrite ? getSuppliers().catch(() => []) : Promise.resolve([]),
+  ]);
+  // The check writer — any payee: the suppliers, plus the names typed in before.
+  const writer = canWrite ? (
+    <ChequeWriterPanel cheques={cheques} payees={mergePayees([...suppliers.map((s) => s.company), ...savedPayees])} savedPayees={savedPayees} />
+  ) : null;
   // Supplier installment PDCs (lib/installments) — listed under the register and
   // counted in the cash position, issued cheques only.
   const instRows = installmentChequeRows(plans, todayYMD);
@@ -98,6 +113,8 @@ export default async function ChecksPage() {
           days, today, or already past without being cleared.
         </p>
       </div>
+
+      {writer}
 
       {rows.length === 0 && instRows.length > 0 ? (
         <>

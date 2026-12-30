@@ -13,6 +13,8 @@ const nextConfig = {
     // Accounting's BIR receipts workbook (Receipt Generation). Kept out of
     // public/: its sample rows name a real client and TIN.
     "/api/receipts/xlsx": ["./templates/bir-receipts-template.xlsx"],
+    // Accounting's check-printing workbook (the check writer).
+    "/(app)/checks/cheque/[id]/xlsx": ["./templates/cheque-template.xlsx"],
     "/(app)/orders/[id]/jo/[index]/xlsx": [
       "./public/templates/fans-jo-template.xlsx",
       "./public/templates/fans-inline-jo-template.xlsx",

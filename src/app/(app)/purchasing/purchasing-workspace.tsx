@@ -23,6 +23,8 @@ import type { ScanProduct } from "@/lib/product-scan";
 import { PurchasingChain } from "../orders/[id]/purchasing-chain";
 import { ShowAllCompleted } from "@/components/show-all-completed";
 import { PoDateProvider } from "./po-date-control";
+import { ChequeProvider } from "../checks/cheque-writer";
+import type { WrittenCheque } from "@/lib/cheque";
 import type { PoDateChange } from "@/lib/po-date";
 import { CombinedPurchasing, type BatchCard, type CombinableItem, type SupplierSuggestion } from "./combined-purchasing";
 import { ReplenishmentScanBar, type ReplenScanRow } from "./replenishment-list";
@@ -130,6 +132,9 @@ export function PurchasingWorkspace({
   highlightReq,
   canChangePoDate = false,
   poDateChanges = {},
+  canWriteCheques = false,
+  cheques = [],
+  chequePayees = [],
   duplicates,
 }: {
   batches: BatchCard[];
@@ -184,6 +189,10 @@ export function PurchasingWorkspace({
   poDateChanges?: Record<string, PoDateChange>;
   /** Possible duplicate requests by id (lib/duplicate-requests) — Purchaser / Payment Approver / admin only. */
   duplicates?: Record<string, DuplicateHit[]>;
+  /** Accounting / Payment Approver / admin — "Write check" on POs in Approved and Budgeted (lib/cheque). */
+  canWriteCheques?: boolean;
+  cheques?: WrittenCheque[];
+  chequePayees?: string[];
 }) {
   const router = useRouter();
   // A material/MRF requisition stays "pending" until its Purchase Order exists.
@@ -408,6 +417,7 @@ export function PurchasingWorkspace({
 
   return (
     <PoDateProvider canChange={canChangePoDate} changes={poDateChanges}>
+    <ChequeProvider active={canWriteCheques && (tab === "approved" || tab === "budgeted")} cheques={cheques} payees={chequePayees}>
     <div className="space-y-3">
       <div className="flex flex-wrap gap-1.5">
         {TABS.map((t) => (
@@ -770,6 +780,7 @@ export function PurchasingWorkspace({
         </div>
       )}
     </div>
+    </ChequeProvider>
     </PoDateProvider>
   );
 }

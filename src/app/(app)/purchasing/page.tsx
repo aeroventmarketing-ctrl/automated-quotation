@@ -27,6 +27,8 @@ import { poBatchId, poMemberIds } from "@/lib/purchase-batch";
 import { getProducts } from "@/lib/product-catalog";
 import { REF_PRICE_KEY, matchKey, sameSupplier } from "@/lib/po-catalog";
 import { getSuppliers } from "@/lib/suppliers";
+import { canWriteCheques, mergePayees } from "@/lib/cheque";
+import { getSavedPayees, listCheques } from "@/lib/cheque-data";
 import { coerceCheckDocs, canAttachCheck, checkAttachableAt, checkReadableAt, checkRemovableAt, hasUnlimitedCheckReads, canApproveCheckDiscrepancy } from "@/lib/voucher-check";
 import { coerceCashPayment } from "@/lib/cash-payment";
 import { getPaymentTerms } from "@/lib/payment-terms";
@@ -145,6 +147,10 @@ export default async function PurchasingPage({ searchParams }: { searchParams?: 
     prisma.user.findMany({ select: { id: true, name: true } }),
   ]);
   const userName = new Map(allUsers.map((u) => [u.id, u.name] as const));
+  // The check writer on PO cards (Approved / Budgeted) — Accounting, Payment Approver, admin.
+  const canWriteChequesHere = canWriteCheques({ admin, accounting: isAccounting, paymentApprover: isPaymentApprover });
+  const [cheques, savedPayees] = canWriteChequesHere ? await Promise.all([listCheques(), getSavedPayees()]) : [[], []];
+  const chequePayees = canWriteChequesHere ? mergePayees([...suppliers.map((s) => s.company), ...savedPayees]) : [];
   const namesForRole = (role: WorkflowRoleKey): string[] =>
     usersWithWorkflowRole(assignments, role).map((uid) => userName.get(uid)).filter((n): n is string => !!n);
 
@@ -726,6 +732,9 @@ export default async function PurchasingPage({ searchParams }: { searchParams?: 
               duplicates={duplicates}
               canChangePoDate={canChangePoDate(viewer, assignments)}
               poDateChanges={poDateChanges}
+              canWriteCheques={canWriteChequesHere}
+              cheques={cheques}
+              chequePayees={chequePayees}
               batches={batches}
               combinable={combinable}
               suggestions={suggestions}

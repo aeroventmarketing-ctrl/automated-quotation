@@ -25,6 +25,7 @@ import type { PurchaseReturnView, PurchaseReconcileView } from "@/lib/purchase-c
 import { canReconcileAt } from "@/lib/purchase-reconcile";
 import type { CheckDoc } from "@/lib/voucher-check";
 import { VoucherCheckControl } from "./voucher-check-control";
+import { WriteCheckButton } from "../checks/cheque-writer";
 import { PurchaseDueControl } from "./purchase-due-control";
 import { SupplierPaymentsPanel } from "./supplier-payments-panel";
 import type { SupplierPayment } from "@/lib/supplier-payments";
@@ -668,6 +669,10 @@ function BatchCardView({ batch, stockItems, suppliers, paymentTerms, poDefaultRe
             // Settled in cash — a green badge instead of the amber nag.
             cashPaid={batch.cashPaid ?? null}
           />
+          {/* Write the check for this PO on the check template (Approved / Budgeted). */}
+          {showSupplier && showAmounts && (
+            <WriteCheckButton prId={batch.anchorId} poNumber={batch.poNumber} supplier={batch.supplierCompany} net={totals.net} termsText={batch.remarks} />
+          )}
         </div>
       </div>
       {/* Down payments and the rest, paid to the supplier — kept on the anchor. */}
