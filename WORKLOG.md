@@ -23,6 +23,9 @@ approve; re-budget first. Then: *"build the replacement PO"*.
   check no., credit memo), with the new check amount the original now needs.
 - `po-replace:<id>` AppSetting rows (no migration); the PO number sequence moved to `lib/po-number` so both
   draw from it. Shown only to those who see amounts and suppliers on the page. Tests: `po-replacement.test.ts`.
+- Confirmed by the owner: repeat replacements are allowed (a Replacement PO can itself be marked not
+  available); no new notification to the requesting department (activity log only; the MRF follows the
+  Replacement PO).
 
 Verified on the role harness: the Purchaser took FLANGE BEARING off combined PO-…762 (cash released) for
 GOLDEN PACIFIC at ₱750 → ₱1,486.61 vs ₱1,347.85 freed, +₱138.76; the Payment Approver approved → all three
