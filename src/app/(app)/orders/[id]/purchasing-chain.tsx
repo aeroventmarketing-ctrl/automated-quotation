@@ -12,6 +12,7 @@ import { PurchaseReconcilePanel } from "../../purchasing/purchase-reconcile-pane
 import { AdminPurchaseOverride } from "../../purchasing/admin-purchase-override";
 import { VoucherCheckControl } from "../../purchasing/voucher-check-control";
 import { WriteCheckButton } from "../../checks/cheque-writer";
+import { ReplacementPanel } from "../../purchasing/po-replacement";
 import type { CashPayment } from "@/lib/cash-payment";
 import { PurchaseDueControl } from "../../purchasing/purchase-due-control";
 import { SupplierPaymentsPanel } from "../../purchasing/supplier-payments-panel";
@@ -792,6 +793,11 @@ export function PurchasingChain({
                     {/* Write the check (Purchasing page, Approved / Budgeted only — ChequeProvider). */}
                     {showSupplier && showAmounts && (
                       <WriteCheckButton prId={r.id} poNumber={r.po.poNumber} supplier={r.po.supplier.company} net={poTotals(r.po).net} termsText={r.po.remarks} />
+                    )}
+                    {/* Item not available → Replacement PO / revision (Purchasing page only — ReplacementProvider). */}
+                    {showSupplier && showAmounts && (
+                      <ReplacementPanel prId={r.id} status={r.status as PRStatus} hasCheck={(r.checkDocs ?? []).length > 0}
+                        po={{ poNumber: r.po.poNumber, supplier: r.po.supplier.company, lines: r.po.lines, ewtPct: r.po.ewtPct, ewtMode: r.po.ewtMode, ewtAmount: r.po.ewtAmount }} />
                     )}
                   </div>
                   {/* The Purchaser through the Pending and Approved tabs, an admin

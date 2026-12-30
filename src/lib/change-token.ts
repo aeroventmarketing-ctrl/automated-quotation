@@ -167,6 +167,16 @@ const writtenCheques: Counter = async () => {
   return { n: r._count._all, at: r._max.updatedAt };
 };
 
+/** "Item not available" replacement cases (lib/po-replacement). */
+const poReplacements: Counter = async () => {
+  const r = await prisma.appSetting.aggregate({
+    where: { key: { startsWith: "po-replace:" } },
+    _count: { _all: true },
+    _max: { updatedAt: true },
+  });
+  return { n: r._count._all, at: r._max.updatedAt };
+};
+
 /**
  * Which tables each page is built from.
  *
@@ -193,7 +203,7 @@ const SCOPES: Record<ChangeScope, Counter[]> = {
    * is showing several departments what the others have just done.
    */
   "order-detail": [oneQuotation, purchaseRequestsOfOrder, stockActions, stockItems],
-  purchasing: [purchaseRequests, writtenCheques],
+  purchasing: [purchaseRequests, writtenCheques, poReplacements],
   // …plus the installment plans' cheques (lib/installments — one AppSetting row each).
   checks: [purchaseRequests, installmentPlans, writtenCheques],
   requisitions: [purchaseRequests],

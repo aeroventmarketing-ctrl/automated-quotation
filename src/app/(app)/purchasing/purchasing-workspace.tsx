@@ -24,6 +24,8 @@ import { PurchasingChain } from "../orders/[id]/purchasing-chain";
 import { ShowAllCompleted } from "@/components/show-all-completed";
 import { PoDateProvider } from "./po-date-control";
 import { ChequeProvider } from "../checks/cheque-writer";
+import { ReplacementProvider, type ReplaceSupplierOpt } from "./po-replacement";
+import type { PoReplacement } from "@/lib/po-replacement";
 import type { WrittenCheque } from "@/lib/cheque";
 import type { PoDateChange } from "@/lib/po-date";
 import { CombinedPurchasing, type BatchCard, type CombinableItem, type SupplierSuggestion } from "./combined-purchasing";
@@ -135,6 +137,7 @@ export function PurchasingWorkspace({
   canWriteCheques = false,
   cheques = [],
   chequePayees = [],
+  replacement,
   duplicates,
 }: {
   batches: BatchCard[];
@@ -193,6 +196,8 @@ export function PurchasingWorkspace({
   canWriteCheques?: boolean;
   cheques?: WrittenCheque[];
   chequePayees?: string[];
+  /** "Item not available" replacements (lib/po-replacement) and who may do what with them. */
+  replacement?: { cases: PoReplacement[]; canRaise: boolean; canDecide: boolean; canSettle: boolean; viewerId: string; admin: boolean; suppliers: ReplaceSupplierOpt[] };
 }) {
   const router = useRouter();
   // A material/MRF requisition stays "pending" until its Purchase Order exists.
@@ -418,6 +423,7 @@ export function PurchasingWorkspace({
   return (
     <PoDateProvider canChange={canChangePoDate} changes={poDateChanges}>
     <ChequeProvider active={canWriteCheques && (tab === "approved" || tab === "budgeted")} cheques={cheques} payees={chequePayees}>
+    <ReplacementProvider {...(replacement ?? { cases: [], canRaise: false, canDecide: false, canSettle: false, viewerId: "", admin: false, suppliers: [] })}>
     <div className="space-y-3">
       <div className="flex flex-wrap gap-1.5">
         {TABS.map((t) => (
@@ -780,6 +786,7 @@ export function PurchasingWorkspace({
         </div>
       )}
     </div>
+    </ReplacementProvider>
     </ChequeProvider>
     </PoDateProvider>
   );
