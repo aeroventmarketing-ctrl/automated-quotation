@@ -1,5 +1,6 @@
 "use server";
 
+import { nextPoNo } from "@/lib/po-number";
 import { randomUUID } from "crypto";
 import { revalidatePath, revalidateTag } from "next/cache";
 import { z } from "zod";
@@ -4207,22 +4208,7 @@ const poInputSchema = z.object({
   remarks: z.string().trim().default(""),
 });
 
-/** Next running Purchase Order number: PO-AFBM<year><7-digit seq>. */
-async function nextPoNo(): Promise<string> {
-  const KEY = "po_counter";
-  const year = new Date().getFullYear();
-  return prisma.$transaction(async (tx) => {
-    const row = await tx.appSetting.findUnique({ where: { key: KEY } });
-    const last = Number((row?.value as { last?: unknown } | null)?.last ?? 0) || 0;
-    const next = last + 1;
-    await tx.appSetting.upsert({
-      where: { key: KEY },
-      create: { key: KEY, value: { last: next } as Prisma.InputJsonValue },
-      update: { value: { last: next } as Prisma.InputJsonValue },
-    });
-    return formatPoNumber(next, year);
-  });
-}
+// nextPoNo — the PO number sequence — lives in lib/po-number (shared with the replacement PO).
 
 /**
  * The purchaser issues (or edits) the supplier Purchase Order on a purchase

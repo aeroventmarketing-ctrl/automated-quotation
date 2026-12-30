@@ -26,6 +26,7 @@ import { canReconcileAt } from "@/lib/purchase-reconcile";
 import type { CheckDoc } from "@/lib/voucher-check";
 import { VoucherCheckControl } from "./voucher-check-control";
 import { WriteCheckButton } from "../checks/cheque-writer";
+import { ReplacementPanel } from "./po-replacement";
 import { PurchaseDueControl } from "./purchase-due-control";
 import { SupplierPaymentsPanel } from "./supplier-payments-panel";
 import type { SupplierPayment } from "@/lib/supplier-payments";
@@ -672,6 +673,11 @@ function BatchCardView({ batch, stockItems, suppliers, paymentTerms, poDefaultRe
           {/* Write the check for this PO on the check template (Approved / Budgeted). */}
           {showSupplier && showAmounts && (
             <WriteCheckButton prId={batch.anchorId} poNumber={batch.poNumber} supplier={batch.supplierCompany} net={totals.net} termsText={batch.remarks} />
+          )}
+          {/* Item not available → Replacement PO / revision (lib/po-replacement). */}
+          {showSupplier && showAmounts && (
+            <ReplacementPanel prId={batch.anchorId} status={batch.status} hasCheck={batch.checkDocs.length > 0}
+              po={{ poNumber: batch.poNumber, supplier: batch.supplierCompany, lines: batch.lines, ewtPct: batch.ewtPct, ewtMode: batch.ewtMode, ewtAmount: batch.ewtAmount }} />
           )}
         </div>
       </div>

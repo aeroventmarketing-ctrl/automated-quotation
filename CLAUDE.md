@@ -114,6 +114,10 @@ Files:
 - The PO view / export: `src/app/(app)/purchasing/po/[prId]/` (view + xlsx)
 - The Cash Voucher: `src/app/(app)/purchasing/voucher/page.tsx` and
   `print-button.tsx`
+- The "Item not available" replacement PO / PO revision (approved by the owner
+  2026-12-30): `src/lib/po-replacement.ts`, `po-replacement-data.ts`,
+  `po-number.ts`, `src/app/(app)/purchasing/po-replacement.tsx` and
+  `po-replacement-actions.ts`
 - Requisitions: `src/app/(app)/requisitions/` (`page.tsx`, `requisition-form.tsx`,
   `requisitions-list.tsx`)
 - The purchasing libs: `src/lib/purchase-chain-row.ts`, `purchase-order.ts`,

@@ -1,3 +1,38 @@
+## 2026-12-30 · Item not available → Replacement PO / PO revision (Phase 4, owner-approved)
+
+The owner: *"In Purchasing Budgeted tab, there is an instance wherein the supplier finds out that the item is
+not available … buy to other supplier or buy other item … without cancelling the original or first budgeted
+purchase order?"* Recommended a linked replacement; clarified: it can surface before release, after cash is
+released or after a check is issued; another supplier gets its own PO + 2307; the Payment Approver and admin
+approve; re-budget first. Then: *"build the replacement PO"*.
+
+- **Item not available** on a PO card in Budgeted, from voucher signed to before bought (Purchaser, Payment
+  Approver, admin): tick the line(s), say why, choose **Another supplier** (supplier from the list, EWT,
+  terms, lines) or **Same supplier — another item**, and where the payment is (suggested from the status and
+  the check photo). The money is shown live: freed, replacement, the PO's new total, more / less than budgeted.
+- The **Payment Approver or an admin** approves (or turns it down with a reason); whoever raised it can
+  withdraw it while it waits. On approval the original PO is **not cancelled**: the unavailable lines come off
+  it (every request on a combined PO), and its remarks — printed on the PO — say what happened.
+  - Another supplier → a linked **Replacement PO** request with its own PO number (so its own PO & 2307), same
+    order / MRF / department. Cash already with the Purchaser → it starts where the original is (bought with
+    that cash); otherwise it goes through its own voucher and check from Approved. Its card says
+    "Replacement PO for …"; the original's links to it. An MRF follows its newest live request.
+  - Same supplier → **Revision n** on the same PO number, the substitute lines on it.
+- Money after approval (Accounting, Payment Approver, admin): cash released → **top-up released** or
+  **excess returned**; check issued → **original check voided / replaced** (note required: void, new
+  check no., credit memo), with the new check amount the original now needs.
+- `po-replace:<id>` AppSetting rows (no migration); the PO number sequence moved to `lib/po-number` so both
+  draw from it. Shown only to those who see amounts and suppliers on the page. Tests: `po-replacement.test.ts`.
+- Confirmed by the owner: repeat replacements are allowed (a Replacement PO can itself be marked not
+  available); no new notification to the requesting department (activity log only; the MRF follows the
+  Replacement PO).
+
+Verified on the role harness: the Purchaser took FLANGE BEARING off combined PO-…762 (cash released) for
+GOLDEN PACIFIC at ₱750 → ₱1,486.61 vs ₱1,347.85 freed, +₱138.76; the Payment Approver approved → all three
+requests on the PO dropped to ₱5,782.35 with the remark, a WITH_PURCHASER Replacement PO-…0001 was created;
+Accounting marked the top-up released. An admin revised HARNESS-LIVE (24GA → 22GA, check issued) → Revision
+1, ₱495.54 less, check-void required a note. Sales and Engineering get no case data.
+
 ## 2026-12-30 · Check writer: written checks collapsed by default
 
 The owner: *"written checks should be collapsible, standard view is hidden."* On Check Monitoring the

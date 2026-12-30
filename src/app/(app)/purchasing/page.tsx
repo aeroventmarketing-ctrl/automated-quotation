@@ -29,6 +29,8 @@ import { REF_PRICE_KEY, matchKey, sameSupplier } from "@/lib/po-catalog";
 import { getSuppliers } from "@/lib/suppliers";
 import { canWriteCheques, mergePayees } from "@/lib/cheque";
 import { getSavedPayees, listCheques } from "@/lib/cheque-data";
+import { listReplacements } from "@/lib/po-replacement-data";
+import { canDecideReplacement, canRaiseReplacement, canSettleReplacementMoney } from "@/lib/po-replacement";
 import { coerceCheckDocs, canAttachCheck, checkAttachableAt, checkReadableAt, checkRemovableAt, hasUnlimitedCheckReads, canApproveCheckDiscrepancy } from "@/lib/voucher-check";
 import { coerceCashPayment } from "@/lib/cash-payment";
 import { getPaymentTerms } from "@/lib/payment-terms";
@@ -150,6 +152,18 @@ export default async function PurchasingPage({ searchParams }: { searchParams?: 
   // The check writer on PO cards (Approved / Budgeted) — Accounting, Payment Approver, admin.
   const canWriteChequesHere = canWriteCheques({ admin, accounting: isAccounting, paymentApprover: isPaymentApprover });
   const [cheques, savedPayees] = canWriteChequesHere ? await Promise.all([listCheques(), getSavedPayees()]) : [[], []];
+  // "Item not available" replacements (lib/po-replacement).
+  const replaceActor = { admin, purchaser: isPurchaser, paymentApprover: isPaymentApprover, accounting: isAccounting };
+  const replacement = {
+    // Supplier names and amounts — only to those the cards show them to.
+    cases: showAmounts && showSupplier ? await listReplacements().catch(() => []) : [],
+    canRaise: showAmounts && showSupplier && canRaiseReplacement(replaceActor),
+    canDecide: canDecideReplacement(replaceActor),
+    canSettle: canSettleReplacementMoney(replaceActor),
+    viewerId: viewer?.id ?? "",
+    admin,
+    suppliers: suppliers.map((s) => ({ company: s.company, attention: s.contactPerson, address: s.address, ewt: s.ewt, remarks: s.remarks })),
+  };
   const chequePayees = canWriteChequesHere ? mergePayees([...suppliers.map((s) => s.company), ...savedPayees]) : [];
   const namesForRole = (role: WorkflowRoleKey): string[] =>
     usersWithWorkflowRole(assignments, role).map((uid) => userName.get(uid)).filter((n): n is string => !!n);
@@ -735,6 +749,7 @@ export default async function PurchasingPage({ searchParams }: { searchParams?: 
               canWriteCheques={canWriteChequesHere}
               cheques={cheques}
               chequePayees={chequePayees}
+              replacement={replacement}
               batches={batches}
               combinable={combinable}
               suggestions={suggestions}
