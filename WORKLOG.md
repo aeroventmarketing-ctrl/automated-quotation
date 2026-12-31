@@ -1,3 +1,25 @@
+## 2026-12-31 · Recurring bills: paste the whole obligations sheet; due day can be set later
+
+The owner, with the full sheet (Business Loan, Truck Loan, Rent, Subscription): *"can you add this details in
+the program? I will add due dates later for those rows without due date"*. The app's data lives in production,
+so this makes the sheet go in with one paste rather than four.
+
+- **Paste from Excel** takes the whole sheet: each section title row (Business Loan / Truck Loan → Loans,
+  Rent, Subscription / Communication → Subscriptions, Utilities, Logistics) sets the category of the rows under
+  it; the picker is only for rows with no title above them. The preview shows each row's category.
+- **Two due days** ("12th & 27th day") → two bills, the amount split (Esquire 162,500 → 81,250 on the 12th and
+  81,250 on the 27th).
+- **End month from the remarks**: "until 03/27/2027", "August 28, 2023 to August 28, 2028" → the last month,
+  so the truck loans and the business loan stop reminding after their final payment. Remarks are kept.
+- **Blank Due = set later**: the bill is added with no due day — "Due day not set — no reminders yet" and a
+  **Set due day** button; never overdue, no My Dashboard reminder until a day is set. Due day is optional in the
+  Add / Edit form too.
+- Sections now list Loans first (the sheet's order).
+
+Verified on the role harness: the owner's whole sheet pasted as Accounting → 28 bills, nothing unread; Loans
+₱314,691, Rent ₱245,050, Subscriptions ₱18,572.09 a month (the sheet's totals); the 12 subscription rows with no
+Due added as "set later"; setting Converge-Office's day to 6 → Due Jan 6, 2027 with Mark paid.
+
 ## 2026-12-31 · Recurring bills with due-date reminders (Installments page)
 
 The owner, with their monthly-obligations sheet (business loan, truck loans, rent, communication /

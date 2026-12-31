@@ -41,8 +41,9 @@ function validate(i: BillInput): { ok: true; v: Omit<RecurringBill, "id" | "paid
   if (name.length > 80) return { ok: false, error: "Keep the name under 80 characters." };
   const amount = Math.round(Number(i.amount) * 100) / 100;
   if (!(amount > 0) || amount >= 1e10) return { ok: false, error: `Enter the monthly amount for ${name}.` };
-  const dueDay = Math.round(Number(i.dueDay));
-  if (!(dueDay >= 1 && dueDay <= 31)) return { ok: false, error: `The due day for ${name} must be 1–31.` };
+  // 0 / blank = not set yet (no reminders until it is).
+  const dueDay = Math.round(Number(i.dueDay) || 0);
+  if (!(dueDay >= 0 && dueDay <= 31)) return { ok: false, error: `The due day for ${name} must be 1–31 (or blank for later).` };
   if (!isYm(i.fromYM ?? "")) return { ok: false, error: "Pick the first month it's owed." };
   const untilYM = (i.untilYM ?? "").trim();
   if (untilYM && (!isYm(untilYM) || untilYM < i.fromYM)) return { ok: false, error: "The last month must be on or after the first." };

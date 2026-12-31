@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { billMonths, billTasks, coerceBill, dueDateIn, monthlyByCategory, nextUnpaid, parseBillRows, type RecurringBill } from "./recurring-bills";
+import { billMonths, billTasks, coerceBill, dueDateIn, monthlyByCategory, nextUnpaid, parseBillRows, untilIn, type RecurringBill } from "./recurring-bills";
 
 const bill = (o: Partial<RecurringBill> = {}): RecurringBill => ({
   id: "b1", name: "Binangonan Plant", category: "rent", amount: 60000, dueDay: 6, fromYM: "2026-11", untilYM: "", remarks: "",
@@ -30,26 +30,46 @@ describe("recurring bills", () => {
     expect(monthlyByCategory([bill(), bill({ id: "2", amount: 21000 }), bill({ id: "3", category: "subscriptions", amount: 352 })])).toEqual({ rent: 81000, subscriptions: 352 });
   });
 
-  it("reads rows pasted from the owner's sheet", () => {
+  it("reads the owner's whole sheet in one paste", () => {
+    const T = "\t";
     const text = [
-      "\t\tRent\t\t",
-      "Date\tCompany Name\tAmount\tDue\tRemarks",
-      "December 06, 2026\tBinangonan Plant\t60,000.00\t6th day\tfix payment",
-      "December 01, 2026\t3rd Floor Rent\t13,500.00\t1st day\tfix payment",
-      "December 28, 2026\tPLDT Office\t2,405.09\t\tfix payment",
-      "\tTotal Cash In\t245,050.00\t\t",
-      "Globe-8999\t352\t11",
-      "garbage line 12",
-      "Some note\tno amount 12",
-    ].join("\n");
+      ["", "", "", "Business Loan", ""],
+      ["Date", "Company Name", "Amount", "Due", "Remarks"],
+      ["March 12, 2026", "Esquire", "162,500.00", "12th & 27th day", "81,250.00 / 2x per month until 03/27/2027"],
+      ["Total Cash In", "", "162,500.00", "", ""],
+      ["", "", "", "Truck Loan", ""],
+      ["Date", "Vehicle", "Amount", "Due", "Remarks"],
+      ["January 03, 2024", "Hino", "59,821.00", "28th day", "August 28, 2023 to August 28, 2028 / fix payment"],
+      ["November 06, 2026", "L300 FB New", "18,809.00", "6th day", "November 6, 2026 to November 6, 2031 / fix payment"],
+      ["", "", "", "Rent", ""],
+      ["December 06, 2026", "Totoy House", "10,000.00", "6th day", "fix payment"],
+      ["", "", "", "Subscription", ""],
+      ["December 28, 2026", "PLDT Office", "2,405.09", "25th", "fix payment"],
+      ["December 06, 2026", "Converge-Office", "2,511.00", "", "fix payment"],
+      ["", "Total Cash In", "18,572.09", "", ""],
+      ["Globe-8999", "352", "11"],
+      ["Some note", "no amount 12"],
+    ].map((r) => r.join(T)).join("\n");
     const r = parseBillRows(text);
     expect(r.bills).toEqual([
-      { name: "Binangonan Plant", amount: 60000, dueDay: 6 },
-      { name: "3rd Floor Rent", amount: 13500, dueDay: 1 },
-      { name: "PLDT Office", amount: 2405.09, dueDay: 28 },
-      { name: "Globe-8999", amount: 352, dueDay: 11 },
+      { name: "Esquire (12th)", amount: 81250, dueDay: 12, category: "loans", untilYM: "2027-03", remarks: "81,250.00 / 2x per month until 03/27/2027" },
+      { name: "Esquire (27th)", amount: 81250, dueDay: 27, category: "loans", untilYM: "2027-03", remarks: "81,250.00 / 2x per month until 03/27/2027" },
+      { name: "Hino", amount: 59821, dueDay: 28, category: "loans", untilYM: "2028-08", remarks: "August 28, 2023 to August 28, 2028 / fix payment" },
+      { name: "L300 FB New", amount: 18809, dueDay: 6, category: "loans", untilYM: "2031-11", remarks: "November 6, 2026 to November 6, 2031 / fix payment" },
+      { name: "Totoy House", amount: 10000, dueDay: 6, category: "rent", remarks: "fix payment" },
+      { name: "PLDT Office", amount: 2405.09, dueDay: 25, category: "subscriptions", remarks: "fix payment" },
+      { name: "Converge-Office", amount: 2511, dueDay: 0, category: "subscriptions", remarks: "fix payment" },
+      { name: "Globe-8999", amount: 352, dueDay: 11, category: "subscriptions" },
     ]);
     expect(r.skipped).toEqual(["Some note\tno amount 12"]);
+  });
+
+  it("a bill with no due day yet: no reminders, never overdue", () => {
+    const b = bill({ dueDay: 0 });
+    expect(billTasks([b], "2026-12-31")).toEqual([]);
+    expect(billMonths(b, "2026-12-31").every((m) => m.state === "upcoming")).toBe(true);
+    expect(untilIn("fix payment")).toBeUndefined();
+    expect(untilIn("Totoy House fix payment")).toBeUndefined();
   });
 
   it("coerces stored rows, refusing junk", () => {
