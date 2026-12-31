@@ -140,7 +140,8 @@ const appSettings: Counter = async () => {
  */
 const installmentPlans: Counter = async () => {
   const r = await prisma.appSetting.aggregate({
-    where: { key: { startsWith: "installment-plan:" } },
+    // …and the recurring bills on the same page (lib/recurring-bills).
+    where: { OR: [{ key: { startsWith: "installment-plan:" } }, { key: { startsWith: "recurring-bill:" } }] },
     _count: { _all: true },
     _max: { updatedAt: true },
   });

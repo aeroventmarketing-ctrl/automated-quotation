@@ -11,6 +11,9 @@ import { cashRequestStatuses, loadInstallmentPlans } from "@/lib/installments-da
 import { loadBudgetMonth, loadTargets } from "@/lib/budget-data";
 import { targetsForMonth } from "@/lib/budget";
 import { InstallmentsBoard, type PlanView } from "./installments-board";
+import { RecurringBills } from "./recurring-bills";
+import { loadBills } from "@/lib/recurring-bills-data";
+import { BILL_CATEGORIES, canKeepBills } from "@/lib/recurring-bills";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +22,7 @@ export const dynamic = "force-dynamic";
  * PDC or by cash through a Cash Request. The Payment Approver and the admin keep
  * them; Accounting can look.
  */
-export default async function InstallmentsPage({ searchParams }: { searchParams?: Promise<{ id?: string }> }) {
+export default async function InstallmentsPage({ searchParams }: { searchParams?: Promise<{ id?: string; bill?: string }> }) {
   const sp = await searchParams;
   const viewer = await getCurrentUser();
   if (!viewer) return null;
@@ -65,7 +68,11 @@ export default async function InstallmentsPage({ searchParams }: { searchParams?
   });
 
   // The monthly ceiling for loans & installments: the budget's Loans target (lib/budget).
-  const loansTarget = targetsForMonth((await loadTargets()).schedule, todayYMD.slice(0, 7)).loans;
+  const monthTargets = targetsForMonth((await loadTargets()).schedule, todayYMD.slice(0, 7));
+  const loansTarget = monthTargets.loans;
+  // Recurring bills (lib/recurring-bills), and each category's fixed Budget target to compare with.
+  const bills = await loadBills().catch(() => []);
+  const billTargets = Object.fromEntries(BILL_CATEGORIES.map((c) => [c, monthTargets[c]?.basis === "fixed" ? monthTargets[c].value : null]));
   const ceiling = loansTarget.basis === "fixed"
     ? loansTarget.value
     : await loadBudgetMonth(todayYMD.slice(0, 7)).then((d) => d.month.rows.find((r) => r.key === "loans")?.target ?? 0).catch(() => 0);
@@ -105,6 +112,7 @@ export default async function InstallmentsPage({ searchParams }: { searchParams?
         focusId={sp?.id ?? null}
         ceiling={ceiling}
       />
+      <RecurringBills bills={bills} canKeep={canKeepBills(who)} admin={who.admin} todayYMD={todayYMD} targets={billTargets} focusId={sp?.bill ?? null} />
     </div>
   );
 }

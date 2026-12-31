@@ -1,3 +1,31 @@
+## 2026-12-31 · Recurring bills with due-date reminders (Installments page)
+
+The owner, with their monthly-obligations sheet (business loan, truck loans, rent, communication /
+subscriptions): *"where should I put this details, in Budget or Installments?"* — advised loans with an end in
+Installments, ongoing ones as Budget targets, and noted there were no due-date reminders for the ongoing ones.
+Then: *"add the recurring bills list with due-date reminders"*.
+
+- **Recurring bills** section on the Installments page: name, category (Rent, Subscriptions, Utilities, Loans,
+  Logistics, Other — the Budget lines), monthly amount, due day (a short month uses its last day), first month
+  to pay, optional last month, remarks. Grouped by category, soonest first: Overdue / Due soon / Next date,
+  last paid, **Mark <month> paid** with an OR / check / CR note; open a bill for its month history (undo a
+  payment, mark an earlier month paid), Edit, Stop (with a reason; no more reminders) / Start again, Delete
+  (admin).
+- **Paste from Excel**: copy a section of the sheet (Date · Name · Amount · Due · Remarks), pick the category
+  and the first month to pay; the due day comes from "6th day", or the date's day when Due is blank; headers and
+  "Total Cash In" are skipped; a preview shows what will be added.
+- Each category's monthly total next to its Budget target this month, red when the target is below the bills.
+  Bills don't count on the Budget themselves (the Cash Requests that pay them do), so nothing counts twice.
+- **My Dashboard** reminders for Accounting, the Payment Approver and the admin: each unpaid month due within
+  7 days, and every month past due, until marked paid; they open the bill.
+- Accounting, the Payment Approver and the admin keep the list; others don't see it. `recurring-bill:<id>`
+  AppSetting rows (no migration); auto-refresh with the Installments page. Tests: `recurring-bills.test.ts`.
+
+Verified on the role harness: Accounting pasted the sheet's Rent rows → 8 bills, ₱245,050/month (vs a ₱240,000
+target, flagged), and three subscriptions from rows with no Due (day from the date); marking Binangonan Plant
+December paid (OR 4521) moved it to Jan 6, 2027 and took it off My Dashboard, where the other December bills
+showed overdue. The Payment Approver sees and edits; Sales and the Purchaser don't see the section.
+
 ## 2026-12-30 · Item not available → Replacement PO / PO revision (Phase 4, owner-approved)
 
 The owner: *"In Purchasing Budgeted tab, there is an instance wherein the supplier finds out that the item is
