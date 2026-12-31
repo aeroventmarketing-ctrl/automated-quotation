@@ -47,6 +47,8 @@ import { buildCommissions, allDeals, isPayable, commissionToday } from "@/lib/sa
 import { commissionAccess } from "@/lib/commission-access";
 import { getSalesPersonnelIds } from "@/lib/sales-personnel";
 import { installmentTasks } from "@/lib/installments";
+import { billTasks } from "@/lib/recurring-bills";
+import { loadBills } from "@/lib/recurring-bills-data";
 import { cashRequestStatuses, loadInstallmentPlans } from "@/lib/installments-data";
 
 export type TaskArea = "order" | "purchase" | "cash" | "schedule" | "commission" | "quotation" | "inventory";
@@ -877,6 +879,24 @@ export async function buildMyDashboard(user: User): Promise<MyDashboard> {
           client: null, amount: t.amount, currency: "PHP",
           href: `/installments?id=${t.planId}`,
           since: t.kind === "overdue" || t.dueYMD < todayYMD ? t.dueYMD : undefined,
+          createdAt: t.createdAt || undefined,
+        });
+      }
+    } catch { /* ignore */ }
+  }
+
+  // 2g) Recurring bills (lib/recurring-bills) — rent, internet, phone plans, subscriptions:
+  //     due within 7 days, or past due and not marked paid. For those who keep them.
+  if (has("payment_approver") || has("accounting")) {
+    try {
+      const todayYMD = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+      for (const t of billTasks(await loadBills(), todayYMD)) {
+        tasks.push({
+          key: t.key, area: "cash", areaLabel: AREA_LABEL.cash,
+          title: t.title, action: t.action,
+          client: null, amount: t.amount, currency: "PHP",
+          href: `/installments?bill=${t.billId}#bills`,
+          since: t.overdue ? t.dueYMD : undefined,
           createdAt: t.createdAt || undefined,
         });
       }
