@@ -1,3 +1,9 @@
+## 2027-01-01 · Job Order Monitoring tile: title only, no year under it
+
+The owner (screenshot of the tile reading "0 · JOB ORDER MONITORING · 2027"): *"Use Job Order Monitoring only,
+remove the number 2027"*. The year line under the title is gone; the tile still counts the current year's job
+orders (overdue in red when any) and opens the current year's tab.
+
 ## 2027-01-01 · Job Order Monitoring: a tab per year (by the date the JO was made)
 
 The owner: *"Make a tab for year 2026 and place and group all job orders for year 2026, date of making job order
