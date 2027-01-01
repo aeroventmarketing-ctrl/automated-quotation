@@ -18,7 +18,9 @@ import { getFinanceMonitor } from "@/lib/finance-monitor";
 import { UnreconciledPaymentsCard, CashVouchersCard, FinanceStatsRow } from "@/components/finance-monitor-cards";
 import { Badge } from "@/components/ui/badge";
 import { AutoRefresh } from "@/components/auto-refresh";
-import { ClipboardList, ShoppingCart, Wallet, CalendarDays, Percent, FileText, ChevronRight, CheckCircle2, Boxes, RotateCcw, ReceiptText, ClipboardCheck, Landmark, Factory } from "lucide-react";
+import { ClipboardList, ShoppingCart, Wallet, CalendarDays, Percent, FileText, ChevronRight, CheckCircle2, Boxes, RotateCcw, ReceiptText, ClipboardCheck, Landmark, Factory, Cpu } from "lucide-react";
+import { loadMcSharing, mcSharingAccess } from "@/lib/mc-sharing-data";
+import { mcTotals } from "@/lib/mc-sharing";
 import { formatCurrency } from "@/lib/utils";
 import type { TaskArea } from "@/lib/my-dashboard";
 import { getExpensesReport, getExpenseCheckRecon } from "../management/pnl-actions";
@@ -133,6 +135,11 @@ export default async function MyDashboardPage() {
   // Consolidated-dashboard roles get the Sales Dashboard embedded below, so this
   // is their single dashboard to monitor.
   const assignments = await getWorkflowRoles();
+  // MC Sharing tile (lib/mc-sharing): the delivered Motor Controller shares not yet
+  // paid — admins, the Payment Approver, Accounting and the Motor Controller head.
+  const mcSharing = mcSharingAccess(user, assignments).canView
+    ? await loadMcSharing().then((rows) => mcTotals(rows)).catch(() => null)
+    : null;
   // Admins keep the standalone Sales Dashboard, so nothing is embedded for them.
   // The Purchaser and Logistics don't get the sales analytics embedded either
   // (they don't need the client sales figures).
@@ -214,7 +221,7 @@ export default async function MyDashboardPage() {
   // `data.commissions` is in the condition, not just the row: a salesperson with
   // nothing pending has an empty `byArea`, and without this the whole row — and
   // with it their commissions tile — silently disappeared.
-  const ordersGrid = (data.byArea.length > 0 || manualReconCard || data.commissions || data.purchaserPlan || data.joMonitoring) && (
+  const ordersGrid = (data.byArea.length > 0 || manualReconCard || data.commissions || data.purchaserPlan || data.joMonitoring || mcSharing) && (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-7">
       {data.byArea.map((a) => {
         const Icon = AREA_ICON[a.area];
@@ -289,6 +296,22 @@ export default async function MyDashboardPage() {
                 <div className="text-2xl font-bold tabular-nums leading-none">{data.joMonitoring.total}</div>
                 <div className="text-[11px] uppercase leading-tight tracking-wide text-muted-foreground">Job Order Monitoring</div>
                 {data.joMonitoring.overdue > 0 && <div className="text-[10px] font-medium leading-tight text-destructive">{data.joMonitoring.overdue} overdue</div>}
+              </div>
+            </CardContent>
+          </Card>
+        </Link>
+      )}
+      {/* MC Sharing — the owner's "Motor Controller Sharing.xlsx", live. The
+          figure is the delivered job orders' 30% shares not yet marked paid. */}
+      {mcSharing && (
+        <Link href="/mc-sharing" className="rounded-lg outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring" data-testid="mc-sharing-tile">
+          <Card className="h-full transition-colors hover:border-primary/40 hover:bg-accent">
+            <CardContent className="flex items-center gap-3 py-4">
+              <Cpu className="h-6 w-6 shrink-0 text-amber-600" />
+              <div className="min-w-0">
+                <div className="break-all text-base font-bold tabular-nums leading-none">{formatCurrency(mcSharing.unpaid, "PHP")}</div>
+                <div className="text-[11px] uppercase leading-tight tracking-wide text-muted-foreground">MC Sharing</div>
+                <div className="text-[10px] leading-tight text-muted-foreground">unpaid share</div>
               </div>
             </CardContent>
           </Card>
