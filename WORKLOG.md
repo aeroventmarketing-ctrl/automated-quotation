@@ -1,3 +1,48 @@
+## 2027-01-01 · MC Sharing — the Motor Controller head's profit share (tile + list)
+
+The owner uploaded *Motor Controller Sharing.xlsx*: *"Add a tile … name it "MC Sharing". Purpose of which is to
+monitor profit sharing for Motor Controller head. 1. Order Amount will come from quotation maker. 2. Materials
+amount will come from workflow material request made by Motor controller department 3. Labor will be 1500 pesos
+per piece for DOL and 2500 pesos per piece for Y/Delta or Y/YY 4. Revenue = Order Amount - (Materials + Labor)
+5. 30% Share will be 30% of Revenue 6. Total Share will be total of all 30% share"*. Answers: materials = PO cost
++ stock cost; Order Amount = the MC lines net of VAT; seen by admin, Payment Approver, Accounting and the Motor
+Controller head; all JOs with year tabs + Mark paid, *"but do not include undelivered motor controller (show it
+in the list with note)"*.
+
+- **/mc-sharing** — the sheet's columns: Company · Order Number · Job Order Number · Details · Order Amount ·
+  Materials Amount · Labor · Revenue · 30% Share · Status · (Paid) · Remarks; one row per MC job order; a
+  **Total Share** footer. Year tabs by the JO's date made (as Job Order Monitoring), plus All years.
+  - Order Amount: as on the quotation — its Motor Controller lines (fabricated starters; a VFD is bought-in and
+    not counted), less the quotation's discount. Each JO shows its own lines' amount (JO line matched to the
+    quotation line by starter type + HP; anything unmatched spread over the unmatched pieces).
+  - Materials: the Motor Controller MRFs on the order — their purchase orders (a combined PO: this request's
+    lines only) plus stock issued to them ("MRF #…" issues × the item's unit cost; releases of bought stock
+    are already in the PO and are not counted twice). An admin can override a row's amount (and undo).
+  - Labor: ₱1,500 a piece DOL, ₱2,500 a piece Y/Δ or Y/YY; a line with no starter type is flagged.
+  - An order with several MC JOs: a row per JO (its order amount and labor), then an **Order total** row with
+    the order's materials (used across its JOs), revenue and share — paid and the materials override go on it.
+    The order's rows stay together in one year tab (its first JO's year). Excel: the total row sums the JO rows.
+  - **Only delivered** job orders count toward the Total Share; an undelivered one is listed, greyed, with
+    "Not yet delivered — not in the Total Share".
+  - **Mark paid** (admins, Payment Approver) with a note, and undo; Paid / Unpaid totals above the table.
+  - Remarks typed per row. `mc-share:<quotationId>` AppSetting, no migration.
+  - **Download Excel** in the sheet's layout with its own formulas (`=SUM(E2)-(F2+G2)`, `=SUM(H2)*0.3`, Total
+    Share = SUM of the delivered rows).
+- **Tile "MC Sharing"** in the Production Dashboard's tile rows: the unpaid share of delivered job orders.
+- Read-only over the order workflow and purchasing.
+
+Follow-up (owner): *"Show the order amount per row, total materials amount can be used per order as long as they
+are in same order number"*, *"Make order amount same as in quotation"* → answers: an order subtotal row; after the
+discount. Harness: a two-JO order (₱18,699.34 DOL + ₱42,000 Y/Δ, 5% discount) showed ₱17,764.37 and ₱39,900 per
+row and an order total of ₱57,664.37 − (₱4,000 + ₱4,000) → share ₱14,899.31, marked paid on the total row.
+
+Verified on the role harness (seeded): a delivered DOL JO — order ₱16,695.84 (from a ₱18,699.34 VAT-inclusive
+line), materials ₱4,420 (PO ₱4,000 + 2 × ₱210 from stock), labor ₱1,500 → revenue ₱10,775.84, share ₱3,232.75;
+an undelivered Y/YY JO listed with the note and left out; Mark paid → Unpaid ₱0 and the tile ₱0; the Excel carried
+the sheet's formulas. Admin, Payment Approver, Accounting and the MC head see it; Sales, Warehouse/Plant Manager
+and Engineers don't; only admin / Payment Approver mark paid; only admin edits materials. Tests:
+`mc-sharing.test.ts` (the sheet's two rows reproduce 3,058.75 and 7,781.60).
+
 ## 2027-01-01 · Job Order Monitoring tile: title only, no year under it
 
 The owner (screenshot of the tile reading "0 · JOB ORDER MONITORING · 2027"): *"Use Job Order Monitoring only,
