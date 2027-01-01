@@ -1,3 +1,35 @@
+## 2027-01-01 · Job Order Monitoring tile and list (Production Dashboard)
+
+The owner uploaded *Job Order Monitoring.xlsx*: *"Make a tile with title Job Order Monitoring in Production
+Dashboard put it in row with orders, right side of the commissions tile and reduce the width of commissions
+tile. When Job Order Monitoring tile is clicked, all details of client's order job orders will show with the
+same details in the excel file."* Answers: all departments; Date Checked = Plant QC date; Vibration Isolator
+automatic, Remarks typed; show everything, tile = total.
+
+- **Tile** in the orders row, right of Commissions (now one column wide; the amount wraps rather than
+  truncating): the number of job orders, and "n overdue" in red under it. Admins and the Plant Manager.
+- **/job-orders** — the sheet's columns: Company · Order Number · Job Order Number · Details · Vibration
+  Isolator · J.O. Deadline · Status · Date Checked · Delivery Date · Remarks. One row per job order, every
+  department (Fans & Blower AFBM-JO, Duct DUCT-JO, Accessories ACCE-JO, Motor Controller MC-JO), newest order
+  first, each order's rows grouped (a gap between orders, as in the sheet).
+  - Details from the job order itself — a fan reads `1 pc. 27" CEB, 7.5HP, 3PH, 400V, TECO TEFC`.
+  - Vibration Isolator = the quotation's spring isolators, on the order's first fan row.
+  - J.O. Deadline = the JO's target / due date; red "overdue" while not yet finished.
+  - Status: J.O. Prepared → J.O. Released → In Production → Finished (the department job order) → QC Passed
+    → Delivered (the order's Phase 5 stamps). Date Checked = Plant QC passed; Delivery Date = delivered;
+    multiple-batch orders take the latest batch's dates and note "1 of 2 batches".
+  - Remarks typed in the row (admins, Plant Manager), with who wrote it — `jo-monitor:<quotationId>`
+    AppSetting, no migration.
+  - Search, department and status filters (incl. Overdue); order and JO numbers open the order / Phase 2.
+  - **Download Excel** in the sheet's columns and layout, with the filters applied.
+  - The table spans the screen beside the sidebar on a desktop (ten columns).
+- Read-only over the order workflow: no step, gate or stage changes (Phases 2 & 5 untouched).
+
+Verified on the role harness (seeded job orders): tile "4 · 1 overdue" right of Commissions; the list showed the
+two fan JOs (a/b) with the isolators on the first, the Duct JO "J.O. Released", and a delivered order's MC JO
+with Plant QC and delivery dates; a remark saved; the Excel matched. The Plant Manager sees tile and list; the
+Payment Approver and Sales see neither. Tests: `jo-monitoring.test.ts`.
+
 ## 2026-12-31 · Recurring bills: paste the whole obligations sheet; due day can be set later
 
 The owner, with the full sheet (Business Loan, Truck Loan, Rent, Subscription): *"can you add this details in
