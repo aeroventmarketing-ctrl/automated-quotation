@@ -5,7 +5,7 @@ import { isAdmin, type getCurrentUser } from "@/lib/auth";
 import { userHasWorkflowRole, type getWorkflowRoles } from "@/lib/workflow-roles";
 import { readOrderWorkflow } from "@/lib/order-workflow";
 import { saleFromClassification, isSaleConfirmed } from "@/lib/sale";
-import { saleRecognitionDate, lineRouting, lineNetOf } from "@/lib/department-pnl";
+import { saleRecognitionDate, lineRouting } from "@/lib/department-pnl";
 import { slimClassificationByOrder, withSlimClassification, CONFIRMED_SALE } from "@/lib/slim-classification";
 import { formatMotorControllerJoNumber } from "@/lib/motor-controller-job-order";
 import { coercePurchaseOrder, poLinesFromPRItems, poTotals } from "@/lib/purchase-order";
@@ -127,9 +127,14 @@ export async function loadMcSharing(): Promise<McShareRow[]> {
   for (const o of orders) {
     const { q, wf } = o;
     const disc = Number(q.discountPct) || 0;
-    const mcLinesNet = q.items
+    // As on the quotation: each MC line's price, less the quotation's discount.
+    const quoteLines = q.items
       .filter((it) => lineRouting((it.specsSnapshot ?? {}) as Record<string, unknown>).dept === "motor")
-      .reduce((a, it) => a + lineNetOf(Number(it.unitPrice), it.qty, disc), 0);
+      .map((it) => {
+        const sp = (it.specsSnapshot ?? {}) as Record<string, unknown>;
+        const t = (k: string) => (sp[k] == null ? "" : String(sp[k])).trim();
+        return { starterType: t("drive") || t("starterType"), hp: t("motorHp"), voltage: t("motorVolts"), qty: it.qty > 0 ? it.qty : 1, unitAmount: Number(it.unitPrice) * (1 - disc / 100) };
+      });
     const materials = o.mrfIds.reduce((a, id) => a + (poCostByMrf.get(id) ?? 0), 0) + o.formNos.reduce((a, f) => a + (stockByForm.get(f) ?? 0), 0);
     const phase5 = orderQcAndDelivery(wf);
     const status = joStatus(wf, "motor", phase5);
@@ -139,7 +144,7 @@ export async function loadMcSharing(): Promise<McShareRow[]> {
         company: q.inquiry.customer.company,
         orderNo: q.quoteNumber,
         sortKey: o.sold,
-        mcLinesNet,
+        quoteLines,
         materials,
         entries: entriesBy.get(q.id) ?? {},
         jos: wf.motorJobOrders.map((jo, index) => {
@@ -149,6 +154,11 @@ export async function loadMcSharing(): Promise<McShareRow[]> {
       }),
     );
   }
+  // By JO number, an order's rows kept together (its job orders, then its total).
   const cmp = (a: string, b: string) => a.localeCompare(b, "en", { numeric: true });
-  return rows.sort((a, b) => cmp(a.joNumber || "~", b.joNumber || "~") || cmp(a.orderNo, b.orderNo));
+  const firstJo = new Map<string, string>();
+  for (const r of rows) if (r.kind !== "order" && !firstJo.has(r.quotationId)) firstJo.set(r.quotationId, r.joNumber || "~");
+  const pos = new Map(rows.map((r, i) => [r.key, i] as const));
+  return rows.sort((a, b) =>
+    cmp(firstJo.get(a.quotationId) ?? "~", firstJo.get(b.quotationId) ?? "~") || cmp(a.orderNo, b.orderNo) || (pos.get(a.key)! - pos.get(b.key)!));
 }

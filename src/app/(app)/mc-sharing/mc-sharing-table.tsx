@@ -99,54 +99,59 @@ function Row({ r, canPay, canOverride }: { r: McShareRow; canPay: boolean; canOv
   const [editRemark, setEditRemark] = useState(false);
   const [remark, setRemark] = useState(r.remark?.text ?? "");
   const money = "px-2 py-1.5 text-right tabular-nums whitespace-nowrap";
+  const isJo = r.kind === "jo";
+  const isOrder = r.kind === "order";
+  const tone = isOrder ? "border-t-0 bg-sky-50/70 font-medium" : "border-t";
+  const dim = r.delivered ? "" : " text-muted-foreground" + (isOrder ? "" : " bg-muted/30");
+  const blank = <td className={money}><span className="text-muted-foreground">—</span></td>;
   return (
-    <tr className={`border-t align-top ${r.delivered ? "" : "bg-muted/30 text-muted-foreground"}`} data-testid="mc-row">
-      <td className="min-w-[140px] px-2 py-1.5">{r.company}</td>
-      <td className="whitespace-nowrap px-2 py-1.5"><Link className="text-primary hover:underline" href={`/orders/${r.quotationId}`}>{r.orderNo}</Link></td>
-      <td className="whitespace-nowrap px-2 py-1.5"><Link className="text-primary hover:underline" href={`/orders/${r.quotationId}#phase-2`}>{r.joNumber || "(no number yet)"}</Link></td>
+    <tr className={`align-top ${tone}${dim}`} data-testid={isJo ? "mc-jo-row" : "mc-row"} data-kind={r.kind}>
+      <td className="min-w-[140px] px-2 py-1.5">{isOrder ? "" : r.company}</td>
+      <td className="whitespace-nowrap px-2 py-1.5">{isOrder ? <span className="text-xs">Order total</span> : <Link className="text-primary hover:underline" href={`/orders/${r.quotationId}`}>{r.orderNo}</Link>}</td>
+      <td className="whitespace-nowrap px-2 py-1.5">{isOrder ? <span className="text-muted-foreground">{r.joNumber}</span> : <Link className="text-primary hover:underline" href={`/orders/${r.quotationId}#phase-2`}>{r.joNumber || "(no number yet)"}</Link>}</td>
       <td className="min-w-[220px] max-w-[320px] px-2 py-1.5">{r.details}</td>
       <td className={money}>{peso(r.orderAmount)}</td>
-      <td className={money}>
+      {r.materials == null ? blank : <td className={money}>
         {editMat ? (
           <span className="flex items-center justify-end gap-1">
-            <Input className="h-7 w-24 text-right" value={mat} onChange={(e) => setMat(e.target.value)} inputMode="decimal" aria-label={`Materials for ${r.joKey}`} />
-            <Button size="sm" className="h-7 px-2" disabled={busy} onClick={() => run(overrideMcMaterials(r.quotationId, r.joKey, Number(mat.replace(/,/g, ""))), () => setEditMat(false))}>Save</Button>
+            <Input className="h-7 w-24 text-right" value={mat} onChange={(e) => setMat(e.target.value)} inputMode="decimal" aria-label={`Materials for ${r.entryKey}`} />
+            <Button size="sm" className="h-7 px-2" disabled={busy} onClick={() => run(overrideMcMaterials(r.quotationId, r.entryKey, Number(mat.replace(/,/g, ""))), () => setEditMat(false))}>Save</Button>
             <Button size="sm" variant="ghost" className="h-7 px-1" onClick={() => setEditMat(false)}>×</Button>
           </span>
         ) : (
           <>
             {peso(r.materials)}
-            {r.materialsOverride && <div className="text-[10px] text-muted-foreground">set by {r.materialsOverride.byName} (computed {peso(r.materialsComputed)})</div>}
+            {r.materialsOverride && <div className="text-[10px] text-muted-foreground">set by {r.materialsOverride.byName} (computed {peso(r.materialsComputed ?? 0)})</div>}
             {canOverride && (
               <div className="text-[10px]">
                 <button type="button" className="text-primary hover:underline" onClick={() => { setMat(String(r.materials)); setEditMat(true); }}>edit</button>
-                {r.materialsOverride && <> · <button type="button" className="text-primary hover:underline" disabled={busy} onClick={() => run(overrideMcMaterials(r.quotationId, r.joKey, null))}>use computed</button></>}
+                {r.materialsOverride && <> · <button type="button" className="text-primary hover:underline" disabled={busy} onClick={() => run(overrideMcMaterials(r.quotationId, r.entryKey, null))}>use computed</button></>}
               </div>
             )}
           </>
         )}
-      </td>
+      </td>}
       <td className={money}>
         {peso(r.labor)}
         {r.laborUnknown.length > 0 && <div className="text-[10px] text-amber-700">no rate for {r.laborUnknown.join(", ")}</div>}
       </td>
-      <td className={`${money} ${r.revenue < 0 ? "text-destructive" : ""}`}>{peso(r.revenue)}</td>
-      <td className={`${money} font-semibold ${r.share < 0 ? "text-destructive" : ""}`}>{peso(r.share)}</td>
+      {r.revenue == null ? blank : <td className={`${money} ${r.revenue < 0 ? "text-destructive" : ""}`}>{peso(r.revenue)}</td>}
+      {r.share == null ? blank : <td className={`${money} font-semibold ${r.share < 0 ? "text-destructive" : ""}`}>{peso(r.share)}</td>}
       <td className="whitespace-nowrap px-2 py-1.5">
-        {r.statusLabel}
-        {!r.delivered && <div className="text-[10px] font-medium text-amber-700">Not yet delivered — not in the Total Share</div>}
+        {isOrder ? "" : r.statusLabel}
+        {!r.delivered && !isJo && <div className="text-[10px] font-medium text-amber-700">Not yet delivered — not in the Total Share</div>}
       </td>
       <td className="whitespace-nowrap px-2 py-1.5">
-        {r.paid ? (
+        {isJo ? null : r.paid ? (
           <span>
             <span className="rounded bg-emerald-100 px-1.5 py-0.5 font-medium text-emerald-800">Paid</span>
             <div className="text-[10px] text-muted-foreground">{r.paid.byName}, {r.paid.at.slice(0, 10)}{r.paid.note ? ` — ${r.paid.note}` : ""}</div>
-            {canPay && <button type="button" className="text-[10px] text-muted-foreground hover:text-destructive" disabled={busy} onClick={() => run(markMcSharePaid(r.quotationId, r.joKey, false, ""))}>undo</button>}
+            {canPay && <button type="button" className="text-[10px] text-muted-foreground hover:text-destructive" disabled={busy} onClick={() => run(markMcSharePaid(r.quotationId, r.entryKey, false, ""))}>undo</button>}
           </span>
         ) : canPay && r.delivered ? (
           <Button size="sm" variant="outline" className="h-7" disabled={busy} onClick={() => {
-            const note = window.prompt(`Mark the ${peso(r.share)} share for ${r.joNumber || r.joKey} paid? Note (e.g. CV no.), optional:`);
-            if (note !== null) run(markMcSharePaid(r.quotationId, r.joKey, true, note));
+            const note = window.prompt(`Mark the ${peso(r.share ?? 0)} share for ${isOrder ? r.orderNo : r.joNumber || r.entryKey} paid? Note (e.g. CV no.), optional:`);
+            if (note !== null) run(markMcSharePaid(r.quotationId, r.entryKey, true, note));
           }}>Mark paid</Button>
         ) : (
           <span className="text-muted-foreground">{r.delivered ? "Unpaid" : "—"}</span>
@@ -155,11 +160,11 @@ function Row({ r, canPay, canOverride }: { r: McShareRow; canPay: boolean; canOv
       <td className="min-w-[180px] px-2 py-1.5">
         {editRemark ? (
           <div className="space-y-1">
-            <textarea className="h-14 w-full rounded border bg-background p-1" value={remark} onChange={(e) => setRemark(e.target.value)} autoFocus aria-label={`Remarks for ${r.joKey}`} />
-            <Button size="sm" className="h-6 px-2 text-[11px]" disabled={busy} onClick={() => run(saveMcRemark(r.quotationId, r.joKey, remark), () => setEditRemark(false))}>Save</Button>
+            <textarea className="h-14 w-full rounded border bg-background p-1" value={remark} onChange={(e) => setRemark(e.target.value)} autoFocus aria-label={`Remarks for ${r.entryKey}`} />
+            <Button size="sm" className="h-6 px-2 text-[11px]" disabled={busy} onClick={() => run(saveMcRemark(r.quotationId, r.entryKey, remark), () => setEditRemark(false))}>Save</Button>
           </div>
         ) : (
-          <button type="button" className="w-full text-left hover:text-primary" onClick={() => setEditRemark(true)} aria-label={`Edit remarks for ${r.joKey}`}>
+          <button type="button" className="w-full text-left hover:text-primary" onClick={() => setEditRemark(true)} aria-label={`Edit remarks for ${r.entryKey}`}>
             {r.remark ? <>{r.remark.text}<span className="block text-[10px] text-muted-foreground">{r.remark.byName}</span></> : <span className="text-muted-foreground">+ remark</span>}
           </button>
         )}

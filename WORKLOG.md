@@ -12,13 +12,16 @@ in the list with note)"*.
 - **/mc-sharing** — the sheet's columns: Company · Order Number · Job Order Number · Details · Order Amount ·
   Materials Amount · Labor · Revenue · 30% Share · Status · (Paid) · Remarks; one row per MC job order; a
   **Total Share** footer. Year tabs by the JO's date made (as Job Order Monitoring), plus All years.
-  - Order Amount: the quotation's Motor Controller lines (fabricated starters; a VFD is bought-in and not
-    counted), after discount, net of VAT — `lineNetOf`, the departmental P&L's rule.
+  - Order Amount: as on the quotation — its Motor Controller lines (fabricated starters; a VFD is bought-in and
+    not counted), less the quotation's discount. Each JO shows its own lines' amount (JO line matched to the
+    quotation line by starter type + HP; anything unmatched spread over the unmatched pieces).
   - Materials: the Motor Controller MRFs on the order — their purchase orders (a combined PO: this request's
     lines only) plus stock issued to them ("MRF #…" issues × the item's unit cost; releases of bought stock
     are already in the PO and are not counted twice). An admin can override a row's amount (and undo).
   - Labor: ₱1,500 a piece DOL, ₱2,500 a piece Y/Δ or Y/YY; a line with no starter type is flagged.
-  - Several MC JOs on one order split its amount and materials by pieces.
+  - An order with several MC JOs: a row per JO (its order amount and labor), then an **Order total** row with
+    the order's materials (used across its JOs), revenue and share — paid and the materials override go on it.
+    The order's rows stay together in one year tab (its first JO's year). Excel: the total row sums the JO rows.
   - **Only delivered** job orders count toward the Total Share; an undelivered one is listed, greyed, with
     "Not yet delivered — not in the Total Share".
   - **Mark paid** (admins, Payment Approver) with a note, and undo; Paid / Unpaid totals above the table.
@@ -27,6 +30,11 @@ in the list with note)"*.
     Share = SUM of the delivered rows).
 - **Tile "MC Sharing"** in the Production Dashboard's tile rows: the unpaid share of delivered job orders.
 - Read-only over the order workflow and purchasing.
+
+Follow-up (owner): *"Show the order amount per row, total materials amount can be used per order as long as they
+are in same order number"*, *"Make order amount same as in quotation"* → answers: an order subtotal row; after the
+discount. Harness: a two-JO order (₱18,699.34 DOL + ₱42,000 Y/Δ, 5% discount) showed ₱17,764.37 and ₱39,900 per
+row and an order total of ₱57,664.37 − (₱4,000 + ₱4,000) → share ₱14,899.31, marked paid on the total row.
 
 Verified on the role harness (seeded): a delivered DOL JO — order ₱16,695.84 (from a ₱18,699.34 VAT-inclusive
 line), materials ₱4,420 (PO ₱4,000 + 2 × ₱210 from stock), labor ₱1,500 → revenue ₱10,775.84, share ₱3,232.75;

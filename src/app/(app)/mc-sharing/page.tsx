@@ -31,11 +31,12 @@ export default async function McSharingPage({ searchParams }: { searchParams?: P
       <div>
         <h1 className="text-2xl font-bold">MC Sharing</h1>
         <p className="text-sm text-muted-foreground">
-          The Motor Controller head&apos;s profit share, per Motor Controller job order. Order Amount = the quotation&apos;s
-          Motor Controller lines, net of VAT. Materials = the department&apos;s material requests on the order: their
-          purchase orders plus what was issued from stock (inventory cost). Labor = ₱1,500 a piece for DOL, ₱2,500 for
-          Y/Δ or Y/YY. Revenue = Order Amount − (Materials + Labor); the share is 30% of Revenue. Only delivered job
-          orders count toward the Total Share.
+          The Motor Controller head&apos;s profit share, per Motor Controller job order. Order Amount = as on the
+          quotation: the Motor Controller lines, less the quotation&apos;s discount. Materials = the department&apos;s
+          material requests on the order: their purchase orders plus what was issued from stock (inventory cost). Labor =
+          ₱1,500 a piece for DOL, ₱2,500 for Y/Δ or Y/YY. Revenue = Order Amount − (Materials + Labor); the share is 30% of
+          Revenue. An order with several job orders shows each one&apos;s amount and labor, then an order total with the
+          order&apos;s materials and share. Only delivered orders count toward the Total Share.
         </p>
       </div>
       <McSharingTable rows={rows} todayYMD={todayYMD} initialYear={year} canPay={access.canPay} canOverride={access.canOverride} />

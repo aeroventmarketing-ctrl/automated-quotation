@@ -1,13 +1,13 @@
 import { describe, it, expect } from "vitest";
-import { laborRate, joLabor, mcShareRows, mcTotals, coerceMcShare, canViewMcSharing, canPayMcShare, type McOrderInput } from "./mc-sharing";
+import { laborRate, joLabor, joOrderAmounts, mcShareRows, mcTotals, coerceMcShare, canViewMcSharing, canPayMcShare, type McOrderInput } from "./mc-sharing";
 import { prPoCost } from "./mc-sharing-data";
 
-const jo = (lines: { quantity: string; starterType: string }[]) => ({
+const jo = (lines: { quantity: string; starterType: string; hp?: string }[]) => ({
   joNumber: "", date: "", project: "", dueDate: "", note: "", assignedPersonnel: "", approvedByName: "", approvedAt: "",
-  lines: lines.map((l) => ({ ...l, uom: "pc", hp: "5.5", phase: "3", voltage: "220", moreDetails: "" })),
+  lines: lines.map((l) => ({ hp: "5.5", ...l, uom: "pc", phase: "3", voltage: "220", moreDetails: "" })),
 });
 const order = (o: Partial<McOrderInput>): McOrderInput => ({
-  quotationId: "q", company: "C", orderNo: "2026 - X", sortKey: "", mcLinesNet: 0, materials: 0, jos: [], entries: {}, ...o,
+  quotationId: "q", company: "C", orderNo: "2026 - X", sortKey: "", quoteLines: [], materials: 0, jos: [], entries: {}, ...o,
 });
 
 describe("mc-sharing", () => {
@@ -20,26 +20,43 @@ describe("mc-sharing", () => {
   });
 
   it("the owner's sheet: ZIEGLER (DOL) and 88 HACHI HACHI (Y/YY)", () => {
-    const a = mcShareRows(order({ mcLinesNet: 16695.84, materials: 5000, jos: [{ joNumber: "MC-JO2600087", index: 0, jo: jo([{ quantity: "1", starterType: "DOL" }]), details: "", year: 2026, delivered: true, statusLabel: "Delivered" }] }));
+    const a = mcShareRows(order({ quoteLines: [{ starterType: "DOL", hp: "5.5", voltage: "220", qty: 1, unitAmount: 16695.84 }], materials: 5000, jos: [{ joNumber: "MC-JO2600087", index: 0, jo: jo([{ quantity: "1", starterType: "DOL" }]), details: "", year: 2026, delivered: true, statusLabel: "Delivered" }] }));
     expect([a[0].labor, a[0].revenue, a[0].share]).toEqual([1500, 10195.84, 3058.75]);
-    const b = mcShareRows(order({ mcLinesNet: 34438.66, materials: 6000, jos: [{ joNumber: "MC-JO2600085", index: 0, jo: jo([{ quantity: "1", starterType: "Y/YY" }]), details: "", year: 2026, delivered: false, statusLabel: "J.O. Released" }] }));
+    const b = mcShareRows(order({ quoteLines: [{ starterType: "Y/YY", hp: "5.5", voltage: "220", qty: 1, unitAmount: 34438.66 }], materials: 6000, jos: [{ joNumber: "MC-JO2600085", index: 0, jo: jo([{ quantity: "1", starterType: "Y/YY" }]), details: "", year: 2026, delivered: false, statusLabel: "J.O. Released" }] }));
     expect([b[0].labor, b[0].revenue, b[0].share]).toEqual([2500, 25938.66, 7781.6]);
     // Only delivered counts toward the Total Share.
     expect(mcTotals([...a, ...b])).toEqual({ total: 3058.75, paid: 0, unpaid: 3058.75, pendingDelivery: 7781.6, delivered: 1 });
   });
 
-  it("two MC JOs on one order split the amount and materials by pieces; an admin override and paid apply", () => {
+  it("each JO shows its own quoted amount; several JOs get an order total row with the order's materials", () => {
     const rows = mcShareRows(order({
-      mcLinesNet: 30000, materials: 3000,
-      entries: { "MC-JO2600090b": { materials: { amount: 100, byName: "A", at: "" }, paid: { byName: "PA", at: "", note: "" } } },
+      quoteLines: [
+        { starterType: "DOL", hp: "5", voltage: "220", qty: 2, unitAmount: 10000 },
+        { starterType: "Y/Δ", hp: "20", voltage: "400", qty: 1, unitAmount: 40000 },
+      ],
+      materials: 12000,
+      entries: { order: { materials: { amount: 9000, byName: "A", at: "" }, paid: { byName: "PA", at: "", note: "" } } },
       jos: [
-        { joNumber: "MC-JO2600090a", index: 0, jo: jo([{ quantity: "2", starterType: "DOL" }]), details: "", year: 2026, delivered: true, statusLabel: "" },
-        { joNumber: "MC-JO2600090b", index: 1, jo: jo([{ quantity: "1", starterType: "DOL" }]), details: "", year: 2026, delivered: true, statusLabel: "" },
+        { joNumber: "MC-JO2600090a", index: 0, jo: jo([{ quantity: "2", starterType: "DOL", hp: "5" }]), details: "", year: 2026, delivered: true, statusLabel: "" },
+        { joNumber: "MC-JO2600090b", index: 1, jo: jo([{ quantity: "1", starterType: "Y/Δ", hp: "20" }]), details: "", year: 2027, delivered: true, statusLabel: "" },
       ],
     }));
-    expect(rows.map((r) => [r.orderAmount, r.materials, r.labor])).toEqual([[20000, 2000, 3000], [10000, 100, 1500]]);
-    expect(rows[1].materialsComputed).toBe(1000);
-    expect(mcTotals(rows).paid).toBe(rows[1].share);
+    expect(rows.map((r) => [r.kind, r.orderAmount, r.materials, r.labor, r.share])).toEqual([
+      ["jo", 20000, null, 3000, null],
+      ["jo", 40000, null, 2500, null],
+      // 60,000 − (9,000 override + 5,500) = 45,500 → 13,650
+      ["order", 60000, 9000, 5500, 13650],
+    ]);
+    expect(rows[2].materialsComputed).toBe(12000);
+    expect(new Set(rows.map((r) => r.year))).toEqual(new Set([2026])); // kept together in one tab
+    expect(mcTotals(rows)).toMatchObject({ total: 13650, paid: 13650, unpaid: 0, delivered: 1 });
+  });
+
+  it("order amounts: matched by starter + HP, the rest spread over unmatched pieces, discount already in the unit amount", () => {
+    const q = [{ starterType: "DOL", hp: "5", voltage: "", qty: 3, unitAmount: 900 }];
+    expect(joOrderAmounts(q, [jo([{ quantity: "1", starterType: "DOL", hp: "5" }]), jo([{ quantity: "2", starterType: "DOL", hp: "5" }])])).toEqual([900, 1800]);
+    // A JO line edited to something the quotation doesn't have takes what's left.
+    expect(joOrderAmounts(q, [jo([{ quantity: "1", starterType: "DOL", hp: "5" }]), jo([{ quantity: "1", starterType: "", hp: "" }])])).toEqual([900, 1800]);
   });
 
   it("a combined PO counts only this request's lines", () => {

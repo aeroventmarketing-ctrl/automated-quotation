@@ -2,10 +2,10 @@
  * MC Sharing — the owner's "Motor Controller Sharing.xlsx", live: the Motor
  * Controller head's profit share, one row per Motor Controller job order.
  *
- *   Order Amount   the quotation's Motor Controller lines (fabricated starters —
- *                  the lines that make the MC job order; a VFD is bought-in and
- *                  not counted), after discount, net of VAT (`lineNetOf`, the
- *                  departmental P&L's own rule).
+ *   Order Amount   as on the quotation: its Motor Controller lines (fabricated
+ *                  starters — the lines that make the MC job order; a VFD is
+ *                  bought-in and not counted), less the quotation's discount.
+ *                  Each job order shows its own lines' amount.
  *   Materials      what the Motor Controller department's MRFs on the order cost:
  *                  the purchase orders raised from them (this request's lines of a
  *                  combined PO), plus what was issued to them from stock at the
@@ -16,8 +16,9 @@
  *   Total Share    the 30% shares of the DELIVERED job orders in the year tab;
  *                  an undelivered one is listed with a note and left out.
  *
- * An order with several MC job orders splits its order amount and materials
- * between them by pieces. Year tabs go by the JO's date made (lib/jo-monitoring
+ * An order with several MC job orders lists each job order (its order amount
+ * and labor) and then an order total row that carries the order's materials
+ * (used across its job orders), revenue and share. Year tabs go by the JO's date made (lib/jo-monitoring
  * `joYear`). Paid / remarks / a materials override are kept per order under
  * `mc-share:<quotationId>` (AppSetting, no migration).
  *
@@ -84,23 +85,76 @@ export function coerceMcShare(v: unknown): Record<string, McShareEntry> {
   return out;
 }
 
+/** One quotation Motor Controller line, as quoted: price a piece after the quotation's discount. */
+export interface McQuoteLine {
+  starterType: string;
+  hp: string;
+  voltage: string;
+  qty: number;
+  unitAmount: number; // unit price × (1 − discount %), VAT as on the quotation
+}
+
+const key = (starter: string, hp: string) => `${starter.trim().toUpperCase().replace(/\s+/g, "")}|${String(hp).trim().replace(/\s*hp$/i, "")}`;
+
+/**
+ * Each job order's Order Amount, as on the quotation: every JO line is priced at
+ * the quotation line with the same starter type and HP (voltage breaks a tie),
+ * piece for piece. Whatever of the quotation's MC amount no JO line matched is
+ * spread over the unmatched pieces, so the JOs add up to the quotation.
+ */
+export function joOrderAmounts(quote: McQuoteLine[], jos: Pick<MotorControllerJobOrder, "lines">[]): number[] {
+  const left = quote.map((q) => ({ ...q, k: key(q.starterType, q.hp), remaining: q.qty }));
+  const out = jos.map(() => 0);
+  const unmatched: { jo: number; pieces: number }[] = [];
+  jos.forEach((jo, i) => {
+    for (const l of jo.lines) {
+      let need = num(l.quantity) || 1;
+      const k = key(l.starterType, l.hp);
+      const pool = left.filter((q) => q.k === k && q.remaining > 0).sort((a, b) => Number(b.voltage === l.voltage) - Number(a.voltage === l.voltage));
+      for (const q of pool) {
+        if (need <= 0) break;
+        const take = Math.min(need, q.remaining);
+        q.remaining -= take;
+        need -= take;
+        out[i] += take * q.unitAmount;
+      }
+      if (need > 0) unmatched.push({ jo: i, pieces: need });
+    }
+  });
+  const rest = left.reduce((a, q) => a + q.remaining * q.unitAmount, 0);
+  const pieces = unmatched.reduce((a, u) => a + u.pieces, 0);
+  if (rest > 0 && pieces > 0) for (const u of unmatched) out[u.jo] += (rest * u.pieces) / pieces;
+  else if (rest > 0 && jos.length) out[0] += rest;
+  return out.map(round2);
+}
+
+/**
+ * A row of the list. `single`: an order with one MC job order — everything on
+ * one row. An order with several: a `jo` row per job order (its own Order
+ * Amount and Labor) and then the order's `order` subtotal row, which carries the
+ * order's materials, revenue and 30% share — the materials are the order's, used
+ * across its job orders.
+ */
 export interface McShareRow {
-  key: string; // `${quotationId}:${joKey}`
+  kind: "single" | "jo" | "order";
+  key: string;
   quotationId: string;
-  joKey: string; // the JO number (or "motor<index>" before it has one)
+  /** Where paid / remark / the materials override are kept: the JO number, or "order" on a subtotal row. */
+  entryKey: string;
   company: string;
   orderNo: string;
   joNumber: string;
   details: string;
   year: number | null;
   orderAmount: number;
-  materials: number;
-  materialsComputed: number;
+  /** null on a `jo` row of a several-JO order (the order row carries them). */
+  materials: number | null;
+  materialsComputed: number | null;
   materialsOverride: McShareEntry["materials"] | null;
   labor: number;
   laborUnknown: string[];
-  revenue: number;
-  share: number;
+  revenue: number | null;
+  share: number | null;
   /** Counts toward the Total Share only once delivered. */
   delivered: boolean;
   statusLabel: string;
@@ -114,51 +168,61 @@ export interface McOrderInput {
   company: string;
   orderNo: string;
   sortKey: string;
-  /** The quotation's Motor Controller (fabricated starter) lines, net of VAT, summed. */
-  mcLinesNet: number;
+  /** The quotation's Motor Controller lines (fabricated starters), as quoted. */
+  quoteLines: McQuoteLine[];
   /** The order's MC-department materials, computed. */
   materials: number;
   jos: { joNumber: string; index: number; jo: MotorControllerJobOrder; details: string; year: number | null; delivered: boolean; statusLabel: string }[];
   entries: Record<string, McShareEntry>;
 }
 
-/** The order's MC job orders as sharing rows — order amount and materials split by pieces. */
+/** The order's MC job orders as sharing rows (see McShareRow). */
 export function mcShareRows(o: McOrderInput): McShareRow[] {
+  if (!o.jos.length) return [];
+  const amounts = joOrderAmounts(o.quoteLines, o.jos.map((j) => j.jo));
   const labors = o.jos.map((j) => joLabor(j.jo));
-  const totalPieces = labors.reduce((a, l) => a + l.pieces, 0) || o.jos.length || 1;
-  return o.jos.map((j, i) => {
-    const part = (labors[i].pieces || (totalPieces === o.jos.length ? 1 : 0)) / totalPieces;
-    const joKey = j.joNumber || `motor${j.index}`;
-    const entry = o.entries[joKey] ?? {};
-    const orderAmount = round2(o.mcLinesNet * part);
-    const materialsComputed = round2(o.materials * part);
+  const joKeyOf = (j: McOrderInput["jos"][number]) => j.joNumber || `motor${j.index}`;
+  const base = { quotationId: o.quotationId, company: o.company, orderNo: o.orderNo, sortKey: o.sortKey };
+  const money = (entryKey: string, orderAmount: number, labor: number) => {
+    const entry = o.entries[entryKey] ?? {};
+    const materialsComputed = round2(o.materials);
     const materials = entry.materials ? entry.materials.amount : materialsComputed;
-    const labor = labors[i].labor;
     const revenue = round2(orderAmount - (materials + labor));
+    return { materials, materialsComputed, materialsOverride: entry.materials ?? null, revenue, share: round2(revenue * MC_SHARE_RATE), paid: entry.paid ?? null, remark: entry.remark ?? null };
+  };
+  if (o.jos.length === 1) {
+    const j = o.jos[0];
+    const entryKey = joKeyOf(j);
+    return [{
+      ...base, kind: "single", key: `${o.quotationId}:${entryKey}`, entryKey, joNumber: j.joNumber, details: j.details, year: j.year,
+      orderAmount: amounts[0], labor: labors[0].labor, laborUnknown: labors[0].unknown, delivered: j.delivered, statusLabel: j.statusLabel,
+      ...money(entryKey, amounts[0], labors[0].labor),
+    }];
+  }
+  // Keep an order's rows together in one year tab: the year of its first job order.
+  const years = o.jos.map((j) => j.year).filter((y): y is number => y != null);
+  const year = years.length ? Math.min(...years) : null;
+  const rows: McShareRow[] = o.jos.map((j, i) => {
+    const entryKey = joKeyOf(j);
+    const entry = o.entries[entryKey] ?? {};
     return {
-      key: `${o.quotationId}:${joKey}`,
-      quotationId: o.quotationId,
-      joKey,
-      company: o.company,
-      orderNo: o.orderNo,
-      joNumber: j.joNumber,
-      details: j.details,
-      year: j.year,
-      orderAmount,
-      materials,
-      materialsComputed,
-      materialsOverride: entry.materials ?? null,
-      labor,
-      laborUnknown: labors[i].unknown,
-      revenue,
-      share: round2(revenue * MC_SHARE_RATE),
-      delivered: j.delivered,
-      statusLabel: j.statusLabel,
-      paid: entry.paid ?? null,
-      remark: entry.remark ?? null,
-      sortKey: o.sortKey,
+      ...base, kind: "jo", key: `${o.quotationId}:${entryKey}`, entryKey, joNumber: j.joNumber, details: j.details, year,
+      orderAmount: amounts[i], materials: null, materialsComputed: null, materialsOverride: null,
+      labor: labors[i].labor, laborUnknown: labors[i].unknown, revenue: null, share: null,
+      delivered: j.delivered, statusLabel: j.statusLabel, paid: null, remark: entry.remark ?? null,
     };
   });
+  const orderAmount = round2(amounts.reduce((a, n) => a + n, 0));
+  const labor = round2(labors.reduce((a, l) => a + l.labor, 0));
+  const joNos = o.jos.map((j) => j.joNumber).filter(Boolean);
+  rows.push({
+    ...base, kind: "order", key: `${o.quotationId}:order`, entryKey: "order",
+    joNumber: joNos.length ? `${joNos.length} job orders` : "",
+    details: `Order total — materials for the whole order`, year,
+    orderAmount, labor, laborUnknown: [], delivered: o.jos.every((j) => j.delivered), statusLabel: o.jos[0].statusLabel,
+    ...money("order", orderAmount, labor),
+  });
+  return rows;
 }
 
 export interface McTotals {
@@ -166,12 +230,14 @@ export interface McTotals {
   paid: number;
   unpaid: number;
   pendingDelivery: number; // undelivered rows' shares (not in the total)
-  delivered: number; // count
+  delivered: number; // count of shares counted
 }
 
+/** Totals over the rows that carry a share (`single` and `order` rows). */
 export function mcTotals(rows: McShareRow[]): McTotals {
   let total = 0, paid = 0, pending = 0, delivered = 0;
   for (const r of rows) {
+    if (r.share == null) continue;
     if (!r.delivered) { pending += r.share; continue; }
     delivered++;
     total += r.share;
