@@ -281,13 +281,14 @@ export default async function MyDashboardPage() {
           (lib/jo-monitoring). Admins, the Plant Manager and Engineers. The number is every
           job order; overdue ones are flagged under it. */}
       {data.joMonitoring && (
-        <Link href="/job-orders" className="rounded-lg outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring" data-testid="jo-monitoring-tile">
+        <Link href={`/job-orders?year=${data.joMonitoring.year}`} className="rounded-lg outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring" data-testid="jo-monitoring-tile">
           <Card className="h-full transition-colors hover:border-primary/40 hover:bg-accent">
             <CardContent className="flex items-center gap-3 py-4">
               <Factory className="h-6 w-6 shrink-0 text-indigo-600" />
               <div className="min-w-0">
                 <div className="text-2xl font-bold tabular-nums leading-none">{data.joMonitoring.total}</div>
                 <div className="text-[11px] uppercase leading-tight tracking-wide text-muted-foreground">Job Order Monitoring</div>
+                <div className="text-[10px] leading-tight text-muted-foreground">{data.joMonitoring.year}</div>
                 {data.joMonitoring.overdue > 0 && <div className="text-[10px] font-medium leading-tight text-destructive">{data.joMonitoring.overdue} overdue</div>}
               </div>
             </CardContent>

@@ -2,7 +2,7 @@ import ExcelJS from "exceljs";
 import { getCurrentUser } from "@/lib/auth";
 import { getWorkflowRoles } from "@/lib/workflow-roles";
 import { joMonitoringAccess, loadJoMonitoring, loadJoView } from "@/lib/jo-monitoring-data";
-import { JO_STATUS_LABEL, arrangeJoRows, coerceJoView, isJoOverdue } from "@/lib/jo-monitoring";
+import { JO_STATUS_LABEL, arrangeJoRows, coerceJoView, inYearTab, isJoOverdue } from "@/lib/jo-monitoring";
 
 export const dynamic = "force-dynamic";
 
@@ -16,12 +16,14 @@ export async function GET(req: Request) {
   const sp = (k: string) => url.searchParams.get(k);
   const view = coerceJoView({
     sortBy: sp("sort") ?? saved.sortBy, dir: sp("dir") ?? saved.dir, group: sp("group") != null ? sp("group") === "1" : saved.group,
-    dept: sp("dept") ?? saved.dept, status: sp("status") ?? saved.status,
+    dept: sp("dept") ?? saved.dept, status: sp("status") ?? saved.status, year: sp("year") ?? saved.year,
   });
   const { dept, status } = view;
   const needle = (url.searchParams.get("q") ?? "").toLowerCase();
   const todayYMD = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const currentYear = Number(todayYMD.slice(0, 4));
   const rows = arrangeJoRows((await loadJoMonitoring(viewer, roles)).filter((r) =>
+    inYearTab(r, view.year, currentYear) &&
     (!dept || r.dept === dept) &&
     (!status || (status === "overdue" ? isJoOverdue(r, todayYMD) : r.status === status)) &&
     (!needle || [r.company, r.orderNo, r.joNumber, r.details, r.isolator, r.remark?.text ?? ""].some((s) => s.toLowerCase().includes(needle)))), view);
@@ -59,7 +61,7 @@ export async function GET(req: Request) {
   return new Response(buf as ArrayBuffer, {
     headers: {
       "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      "Content-Disposition": `attachment; filename="Job Order Monitoring ${todayYMD}.xlsx"`,
+      "Content-Disposition": `attachment; filename="Job Order Monitoring ${view.year === "all" ? "all years" : view.year || currentYear} ${todayYMD}.xlsx"`,
     },
   });
 }
