@@ -288,7 +288,6 @@ export default async function MyDashboardPage() {
               <div className="min-w-0">
                 <div className="text-2xl font-bold tabular-nums leading-none">{data.joMonitoring.total}</div>
                 <div className="text-[11px] uppercase leading-tight tracking-wide text-muted-foreground">Job Order Monitoring</div>
-                <div className="text-[10px] leading-tight text-muted-foreground">{data.joMonitoring.year}</div>
                 {data.joMonitoring.overdue > 0 && <div className="text-[10px] font-medium leading-tight text-destructive">{data.joMonitoring.overdue} overdue</div>}
               </div>
             </CardContent>
