@@ -252,7 +252,7 @@ export async function buildMyDashboard(user: User): Promise<MyDashboard> {
   // loop already walks, so the tile costs no read of its own.
   const seesPurchaserPlan = purchaserPlanAccess(user, assignments).canView;
   // Job Order Monitoring tile — counted in the order loop below, no read of its own.
-  const seesJoMonitoring = canViewJoMonitoring({ admin: isAdmin(user), plantManager: userHasWorkflowRole(assignments, user.id, "plant_manager") });
+  const seesJoMonitoring = canViewJoMonitoring({ admin: isAdmin(user), plantManager: userHasWorkflowRole(assignments, user.id, "plant_manager"), engineer: user.role === "ENGINEER" });
   const joMon = { total: 0, overdue: 0 };
   const joToday = manilaDay(new Date()) ?? "";
   let planOpenMrfs = 0;

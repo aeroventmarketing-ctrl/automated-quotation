@@ -10,7 +10,7 @@ import { coerceJoView, type JoView } from "@/lib/jo-monitoring";
 /** Set (or clear, with empty text) the Remarks of one job order on the monitoring list. */
 export async function saveJoRemark(quotationId: string, joKey: string, text: string): Promise<{ ok: true } | { ok: false; error: string }> {
   const [user, roles] = await Promise.all([getCurrentUser(), getWorkflowRoles()]);
-  if (!user || !joMonitoringAccess(user, roles)) return { ok: false, error: "Only admins and the Plant Manager can edit Job Order Monitoring remarks." };
+  if (!user || !joMonitoringAccess(user, roles)) return { ok: false, error: "Only admins, the Plant Manager and Engineers can edit Job Order Monitoring remarks." };
   const id = String(quotationId ?? "");
   const key = String(joKey ?? "").trim().slice(0, 60);
   if (!id || !key) return { ok: false, error: "Missing job order." };

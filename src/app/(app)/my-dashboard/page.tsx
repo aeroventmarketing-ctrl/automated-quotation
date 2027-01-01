@@ -278,7 +278,7 @@ export default async function MyDashboardPage() {
         </Link>
       )}
       {/* Job Order Monitoring — the owner's "Job Order Monitoring.xlsx", live
-          (lib/jo-monitoring). Admins and the Plant Manager. The number is every
+          (lib/jo-monitoring). Admins, the Plant Manager and Engineers. The number is every
           job order; overdue ones are flagged under it. */}
       {data.joMonitoring && (
         <Link href="/job-orders" className="rounded-lg outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring" data-testid="jo-monitoring-tile">

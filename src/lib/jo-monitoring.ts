@@ -332,7 +332,11 @@ export function coerceJoRemarks(v: unknown): Record<string, JoRemark> {
   return out;
 }
 
-/** Who sees the tile and the list, and types Remarks: admins and the Plant Manager. */
-export function canViewJoMonitoring(who: { admin: boolean; plantManager: boolean }): boolean {
-  return who.admin || who.plantManager;
+/**
+ * Who sees the tile and the list, and types Remarks: admins, the Plant Manager
+ * and Engineers (the owner: *"show Job Order Monitoring to Plant Manager role and
+ * Engineer role"*).
+ */
+export function canViewJoMonitoring(who: { admin: boolean; plantManager: boolean; engineer: boolean }): boolean {
+  return who.admin || who.plantManager || who.engineer;
 }

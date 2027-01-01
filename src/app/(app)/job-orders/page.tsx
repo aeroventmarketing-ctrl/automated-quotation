@@ -17,7 +17,7 @@ export default async function JobOrderMonitoringPage() {
     return (
       <div className="space-y-2">
         <h1 className="text-2xl font-bold">Job Order Monitoring</h1>
-        <p className="text-sm text-muted-foreground">Job Order Monitoring is for admins and the Plant Manager.</p>
+        <p className="text-sm text-muted-foreground">Job Order Monitoring is for admins, the Plant Manager and Engineers.</p>
       </div>
     );
   }

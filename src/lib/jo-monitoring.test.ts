@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readOrderWorkflow } from "./order-workflow";
 import { EMPTY_FANS_JO } from "./job-order";
-import { fanDetails, isJoOverdue, jobOrderRows, orderQcAndDelivery, coerceJoRemarks, arrangeJoRows, coerceJoView, DEFAULT_JO_VIEW, type JoMonitorRow } from "./jo-monitoring";
+import { fanDetails, isJoOverdue, jobOrderRows, orderQcAndDelivery, coerceJoRemarks, arrangeJoRows, coerceJoView, DEFAULT_JO_VIEW, canViewJoMonitoring, type JoMonitorRow } from "./jo-monitoring";
 
 const fan = { ...EMPTY_FANS_JO, quantity: "1", uom: "pc.", bladeDiameter: "27", project: "CEB", motorHp: "7.5 HP, 3PH, TECO", voltage: "400", motorBrand: "TECO", enclosure: "TEFC", targetDate: "2026-02-12" };
 
@@ -94,5 +94,15 @@ describe("jo-monitoring", () => {
       expect(DEFAULT_JO_VIEW).toMatchObject({ sortBy: "fans", dir: "asc", group: true });
       expect(coerceJoView({ sortBy: "motor", dir: "desc", group: false, dept: "x", status: "overdue" })).toEqual({ sortBy: "motor", dir: "desc", group: false, dept: "", status: "overdue" });
     });
+  });
+});
+
+describe("who sees Job Order Monitoring", () => {
+  it("admins, the Plant Manager and Engineers — no one else", () => {
+    const none = { admin: false, plantManager: false, engineer: false };
+    expect(canViewJoMonitoring(none)).toBe(false);
+    expect(canViewJoMonitoring({ ...none, admin: true })).toBe(true);
+    expect(canViewJoMonitoring({ ...none, plantManager: true })).toBe(true);
+    expect(canViewJoMonitoring({ ...none, engineer: true })).toBe(true);
   });
 });

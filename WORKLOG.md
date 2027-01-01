@@ -1,3 +1,13 @@
+## 2027-01-01 · Job Order Monitoring for Engineers (and the Plant Manager)
+
+The owner: *"show Job Order Monitoring to Plant Manager role and Engineer role"*. The Plant Manager already had
+it (since #679); Engineers (user role ENGINEER) now get the same: the tile on My Dashboard, the /job-orders list
+and its Excel download, typing Remarks, and their own saved arrangement. `canViewJoMonitoring` in
+`lib/jo-monitoring` is the one rule; `jo-monitoring.test.ts` asserts it per role.
+
+Verified on the role harness: Engineer, Plant Manager and admin see the tile and the list; Sales and the Payment
+Approver see neither.
+
 ## 2027-01-01 · Job Order Monitoring: arrange by JO number, ascending / descending, saved per user
 
 The owner: *"1. default arrangement should be by Fans and Blowers JO number 2. Add an option to arrange by Order
