@@ -13,8 +13,10 @@
  *   Labor          ₱1,500 a piece for DOL, ₱2,500 a piece for Y/Δ or Y/YY.
  *   Revenue        Order Amount − (Materials + Labor)
  *   30% Share      30% of Revenue
- *   Total Share    the 30% shares of the DELIVERED job orders in the year tab;
- *                  an undelivered one is listed with a note and left out.
+ *   Total Share    the 30% shares of the FINISHED job orders in the year tab —
+ *                  the Motor Controller department marked production Finished
+ *                  (and everything after: Plant QC passed, delivered); one not
+ *                  yet finished is listed with a note and left out.
  *
  * An order with several MC job orders lists each job order (its order amount
  * and labor) and then an order total row that carries the order's materials
@@ -155,8 +157,8 @@ export interface McShareRow {
   laborUnknown: string[];
   revenue: number | null;
   share: number | null;
-  /** Counts toward the Total Share only once delivered. */
-  delivered: boolean;
+  /** Counts toward the Total Share once finished. */
+  finished: boolean;
   statusLabel: string;
   paid: McShareEntry["paid"] | null;
   remark: McShareEntry["remark"] | null;
@@ -172,7 +174,7 @@ export interface McOrderInput {
   quoteLines: McQuoteLine[];
   /** The order's MC-department materials, computed. */
   materials: number;
-  jos: { joNumber: string; index: number; jo: MotorControllerJobOrder; details: string; year: number | null; delivered: boolean; statusLabel: string }[];
+  jos: { joNumber: string; index: number; jo: MotorControllerJobOrder; details: string; year: number | null; finished: boolean; statusLabel: string }[];
   entries: Record<string, McShareEntry>;
 }
 
@@ -195,7 +197,7 @@ export function mcShareRows(o: McOrderInput): McShareRow[] {
     const entryKey = joKeyOf(j);
     return [{
       ...base, kind: "single", key: `${o.quotationId}:${entryKey}`, entryKey, joNumber: j.joNumber, details: j.details, year: j.year,
-      orderAmount: amounts[0], labor: labors[0].labor, laborUnknown: labors[0].unknown, delivered: j.delivered, statusLabel: j.statusLabel,
+      orderAmount: amounts[0], labor: labors[0].labor, laborUnknown: labors[0].unknown, finished: j.finished, statusLabel: j.statusLabel,
       ...money(entryKey, amounts[0], labors[0].labor),
     }];
   }
@@ -209,7 +211,7 @@ export function mcShareRows(o: McOrderInput): McShareRow[] {
       ...base, kind: "jo", key: `${o.quotationId}:${entryKey}`, entryKey, joNumber: j.joNumber, details: j.details, year,
       orderAmount: amounts[i], materials: null, materialsComputed: null, materialsOverride: null,
       labor: labors[i].labor, laborUnknown: labors[i].unknown, revenue: null, share: null,
-      delivered: j.delivered, statusLabel: j.statusLabel, paid: null, remark: entry.remark ?? null,
+      finished: j.finished, statusLabel: j.statusLabel, paid: null, remark: entry.remark ?? null,
     };
   });
   const orderAmount = round2(amounts.reduce((a, n) => a + n, 0));
@@ -219,31 +221,31 @@ export function mcShareRows(o: McOrderInput): McShareRow[] {
     ...base, kind: "order", key: `${o.quotationId}:order`, entryKey: "order",
     joNumber: joNos.length ? `${joNos.length} job orders` : "",
     details: `Order total — materials for the whole order`, year,
-    orderAmount, labor, laborUnknown: [], delivered: o.jos.every((j) => j.delivered), statusLabel: o.jos[0].statusLabel,
+    orderAmount, labor, laborUnknown: [], finished: o.jos.every((j) => j.finished), statusLabel: o.jos[0].statusLabel,
     ...money("order", orderAmount, labor),
   });
   return rows;
 }
 
 export interface McTotals {
-  total: number; // delivered rows' shares
+  total: number; // finished rows' shares
   paid: number;
   unpaid: number;
-  pendingDelivery: number; // undelivered rows' shares (not in the total)
-  delivered: number; // count of shares counted
+  pendingFinish: number; // unfinished rows' shares (not in the total)
+  finished: number; // count of shares counted
 }
 
 /** Totals over the rows that carry a share (`single` and `order` rows). */
 export function mcTotals(rows: McShareRow[]): McTotals {
-  let total = 0, paid = 0, pending = 0, delivered = 0;
+  let total = 0, paid = 0, pending = 0, finished = 0;
   for (const r of rows) {
     if (r.share == null) continue;
-    if (!r.delivered) { pending += r.share; continue; }
-    delivered++;
+    if (!r.finished) { pending += r.share; continue; }
+    finished++;
     total += r.share;
     if (r.paid) paid += r.share;
   }
-  return { total: round2(total), paid: round2(paid), unpaid: round2(total - paid), pendingDelivery: round2(pending), delivered };
+  return { total: round2(total), paid: round2(paid), unpaid: round2(total - paid), pendingFinish: round2(pending), finished };
 }
 
 /** Who sees MC Sharing: admins, the Payment Approver, Accounting and the Motor Controller head. */

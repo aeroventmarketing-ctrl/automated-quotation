@@ -135,7 +135,7 @@ export default async function MyDashboardPage() {
   // Consolidated-dashboard roles get the Sales Dashboard embedded below, so this
   // is their single dashboard to monitor.
   const assignments = await getWorkflowRoles();
-  // MC Sharing tile (lib/mc-sharing): the delivered Motor Controller shares not yet
+  // MC Sharing tile (lib/mc-sharing): the finished Motor Controller shares not yet
   // paid — admins, the Payment Approver, Accounting and the Motor Controller head.
   const mcSharing = mcSharingAccess(user, assignments).canView
     ? await loadMcSharing().then((rows) => mcTotals(rows)).catch(() => null)
@@ -302,7 +302,7 @@ export default async function MyDashboardPage() {
         </Link>
       )}
       {/* MC Sharing — the owner's "Motor Controller Sharing.xlsx", live. The
-          figure is the delivered job orders' 30% shares not yet marked paid. */}
+          figure is the finished job orders' 30% shares not yet marked paid. */}
       {mcSharing && (
         <Link href="/mc-sharing" className="rounded-lg outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring" data-testid="mc-sharing-tile">
           <Card className="h-full transition-colors hover:border-primary/40 hover:bg-accent">

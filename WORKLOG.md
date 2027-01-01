@@ -1,3 +1,10 @@
+## 2027-01-01 · MC Sharing: the share counts once the job order is Finished (not Delivered)
+
+The owner (screenshot of MC Sharing): *"from delivered before MC head can get the 30%, make it once finished MC
+head can get the 30% share"*. Answers: from the Motor Controller department's **Finished** (and it stays counted
+through Plant QC and delivery); rows not yet finished stay listed, greyed, with *"Not yet finished — not in the
+Total Share"*. The Total Share, Paid / Unpaid, the Mark paid button, the tile and the Excel total all follow.
+
 ## 2027-01-01 · MC Sharing — the Motor Controller head's profit share (tile + list)
 
 The owner uploaded *Motor Controller Sharing.xlsx*: *"Add a tile … name it "MC Sharing". Purpose of which is to

@@ -36,7 +36,7 @@ export default async function McSharingPage({ searchParams }: { searchParams?: P
           material requests on the order: their purchase orders plus what was issued from stock (inventory cost). Labor =
           ₱1,500 a piece for DOL, ₱2,500 for Y/Δ or Y/YY. Revenue = Order Amount − (Materials + Labor); the share is 30% of
           Revenue. An order with several job orders shows each one&apos;s amount and labor, then an order total with the
-          order&apos;s materials and share. Only delivered orders count toward the Total Share.
+          order&apos;s materials and share. Job orders count toward the Total Share once the Motor Controller department marks them Finished.
         </p>
       </div>
       <McSharingTable rows={rows} todayYMD={todayYMD} initialYear={year} canPay={access.canPay} canOverride={access.canOverride} />
