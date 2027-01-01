@@ -1,13 +1,13 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Download, Search } from "lucide-react";
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, Download, Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { JO_MONITOR_DEPTS, JO_STATUS_LABEL, isJoOverdue, type JoMonitorRow, type JoMonitorStatus } from "@/lib/jo-monitoring";
-import { saveJoRemark } from "./actions";
+import { JO_MONITOR_DEPTS, JO_SORT_OPTIONS, JO_STATUS_LABEL, arrangeJoRows, isJoOverdue, type JoMonitorRow, type JoMonitorStatus, type JoSortBy, type JoView } from "@/lib/jo-monitoring";
+import { saveJoRemark, saveJoView } from "./actions";
 
 const fmt = (ymd: string | null) => {
   if (!ymd) return "";
@@ -24,22 +24,30 @@ const STATUS_TONE: Record<JoMonitorStatus, string> = {
   delivered: "bg-emerald-100 text-emerald-800",
 };
 
-export function JoMonitorTable({ rows, todayYMD }: { rows: JoMonitorRow[]; todayYMD: string }) {
+export function JoMonitorTable({ rows, todayYMD, initialView }: { rows: JoMonitorRow[]; todayYMD: string; initialView: JoView }) {
   const [q, setQ] = useState("");
-  const [dept, setDept] = useState("");
-  const [status, setStatus] = useState("");
+  // The arrangement, direction, grouping and filters are this user's own, saved
+  // to their account on every change (lib/jo-monitoring JoView).
+  const [view, setView] = useState<JoView>(initialView);
+  const { dept, status, sortBy, dir, group } = view;
+  const set = (patch: Partial<JoView>) => setView((v) => ({ ...v, ...patch }));
+  const setDept = (d: string) => set({ dept: d });
+  const setStatus = (st: string) => set({ status: st });
+  const firstRun = useRef(true);
+  useEffect(() => {
+    if (firstRun.current) { firstRun.current = false; return; }
+    saveJoView(view).catch(() => {});
+  }, [view]);
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    return rows.filter((r) =>
+    return arrangeJoRows(rows.filter((r) =>
       (!dept || r.dept === dept) &&
       (!status || (status === "overdue" ? isJoOverdue(r, todayYMD) : r.status === status)) &&
-      (!needle || [r.company, r.orderNo, r.joNumber, r.details, r.isolator, r.remark?.text ?? ""].some((s) => s.toLowerCase().includes(needle))));
-  }, [rows, q, dept, status, todayYMD]);
+      (!needle || [r.company, r.orderNo, r.joNumber, r.details, r.isolator, r.remark?.text ?? ""].some((s) => s.toLowerCase().includes(needle)))), { sortBy, dir });
+  }, [rows, q, dept, status, todayYMD, sortBy, dir]);
   const overdue = rows.filter((r) => isJoOverdue(r, todayYMD)).length;
-  const params = new URLSearchParams({ ...(dept ? { dept } : {}), ...(status ? { status } : {}), ...(q.trim() ? { q: q.trim() } : {}) });
+  const params = new URLSearchParams({ sort: sortBy, dir, group: group ? "1" : "0", dept, status, ...(q.trim() ? { q: q.trim() } : {}) });
 
-  // Each order's rows together, separated by a gap — the sheet's layout.
-  let lastOrder = "";
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -56,6 +64,18 @@ export function JoMonitorTable({ rows, todayYMD }: { rows: JoMonitorRow[]; today
           <option value="overdue">Overdue ({overdue})</option>
           {(Object.keys(JO_STATUS_LABEL) as JoMonitorStatus[]).map((s) => <option key={s} value={s}>{JO_STATUS_LABEL[s]}</option>)}
         </select>
+        <span className="ml-2 text-muted-foreground">Arrange by</span>
+        <select className="h-8 rounded-md border bg-background px-2" value={sortBy} onChange={(e) => set({ sortBy: e.target.value as JoSortBy })} aria-label="Arrange by">
+          {JO_SORT_OPTIONS.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+        </select>
+        <Button type="button" size="sm" variant="outline" className="h-8" onClick={() => set({ dir: dir === "asc" ? "desc" : "asc" })} aria-label="Ascending or descending">
+          {dir === "asc" ? <ArrowUpNarrowWide className="mr-1 h-4 w-4" /> : <ArrowDownWideNarrow className="mr-1 h-4 w-4" />}
+          {dir === "asc" ? "Ascending" : "Descending"}
+        </Button>
+        <label className="flex items-center gap-1.5">
+          <input type="checkbox" checked={group} onChange={(e) => set({ group: e.target.checked })} aria-label="Group by order" />
+          Group by order
+        </label>
         <span className="text-muted-foreground">{shown.length} of {rows.length} job orders</span>
         <Button asChild size="sm" variant="outline" className="ml-auto h-8">
           <a href={`/job-orders/xlsx${params.size ? `?${params}` : ""}`}><Download className="mr-1 h-4 w-4" /> Download Excel</a>
@@ -78,14 +98,15 @@ export function JoMonitorTable({ rows, todayYMD }: { rows: JoMonitorRow[]; today
             {shown.length === 0 && (
               <tr><td colSpan={10} className="px-2 py-6 text-center text-muted-foreground">No job orders{rows.length ? " match" : " yet"}.</td></tr>
             )}
-            {shown.map((r) => {
-              const gap = lastOrder !== "" && lastOrder !== r.quotationId;
-              lastOrder = r.quotationId;
+            {shown.map((r, i) => {
+              // Grouped: each order a block — a gap above it, Company and Order Number once.
+              const gap = group && r.blockStart && i > 0;
+              const repeat = !group || r.blockStart;
               const late = isJoOverdue(r, todayYMD);
               return (
-                <tr key={r.key} className={`align-top ${gap ? "border-t-[6px] border-t-muted" : "border-t"}`} data-testid="jo-row">
-                  <td className="min-w-[140px] px-2 py-1.5">{r.company}</td>
-                  <td className="whitespace-nowrap px-2 py-1.5"><Link className="text-primary hover:underline" href={`/orders/${r.quotationId}`}>{r.orderNo}</Link></td>
+                <tr key={r.key} className={`align-top ${gap ? "border-t-[6px] border-t-muted" : group && !r.blockStart ? "border-t border-dashed" : "border-t"}`} data-testid="jo-row">
+                  <td className="min-w-[140px] px-2 py-1.5">{repeat ? r.company : ""}</td>
+                  <td className="whitespace-nowrap px-2 py-1.5">{repeat && <Link className="text-primary hover:underline" href={`/orders/${r.quotationId}`}>{r.orderNo}</Link>}</td>
                   <td className="whitespace-nowrap px-2 py-1.5">
                     <Link className="text-primary hover:underline" href={`/orders/${r.quotationId}#phase-2`}>{r.joNumber || "(no number yet)"}</Link>
                     <div className="text-[10px] text-muted-foreground">{r.deptLabel}</div>

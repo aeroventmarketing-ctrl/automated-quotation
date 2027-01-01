@@ -229,6 +229,85 @@ export function jobOrderRows(o: JoOrderInput): JoMonitorRow[] {
   return rows;
 }
 
+// --- Arrangement (the owner: "default arrangement should be by Fans and Blowers
+// JO number … option to arrange by Order Number, Fans and Blowers JO, Motor
+// Controller JO, Duct JO, Accessories JO … Motor Controller JO must come with Fans
+// and Blowers JO … ascending and descending … saved depending on the user").
+//
+// An order's job orders always stay together: arranged by a department's JO, an
+// order takes its place by that department's (first) JO number and brings the
+// rest along — that department's JOs first, then Fans & Blower, Motor
+// Controller, Duct, Accessories. Orders without one come after, by order
+// number. "Group by order" only decides whether the order is shown as a
+// block (a gap between orders, Company / Order Number once) or as plain rows.
+
+export type JoSortBy = "order" | ProductionDeptKey;
+export const JO_SORT_OPTIONS: { key: JoSortBy; label: string }[] = [
+  { key: "fans", label: "Fans & Blowers JO" },
+  { key: "order", label: "Order Number" },
+  { key: "motor", label: "Motor Controller JO" },
+  { key: "duct", label: "Duct JO" },
+  { key: "accessories", label: "Accessories JO" },
+];
+
+export interface JoView {
+  sortBy: JoSortBy;
+  dir: "asc" | "desc";
+  group: boolean;
+  dept: string; // "" = all
+  status: string; // "" = all, "overdue", or a JoMonitorStatus
+}
+export const DEFAULT_JO_VIEW: JoView = { sortBy: "fans", dir: "asc", group: true, dept: "", status: "" };
+export const JO_VIEW_PREFIX = "jo-monitor-view:";
+
+export function coerceJoView(v: unknown): JoView {
+  const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const sortBy = JO_SORT_OPTIONS.some((x) => x.key === o.sortBy) ? (o.sortBy as JoSortBy) : DEFAULT_JO_VIEW.sortBy;
+  const dept = JO_MONITOR_DEPTS.some((d) => d.key === o.dept) ? String(o.dept) : "";
+  const status = o.status === "overdue" || Object.prototype.hasOwnProperty.call(JO_STATUS_LABEL, String(o.status)) ? String(o.status) : "";
+  return { sortBy, dir: o.dir === "desc" ? "desc" : "asc", group: o.group !== false, dept, status };
+}
+
+/** The department order inside an order block: the arranged-by department first. */
+const BLOCK_DEPTS: ProductionDeptKey[] = ["fans", "motor", "duct", "accessories"];
+const cmp = (a: string, b: string) => a.localeCompare(b, "en", { numeric: true });
+/** "2026 - AFBM00004546M rev2" → "2026-00004546" so orders compare by year then number. */
+const orderKey = (no: string) => {
+  const m = /(\d{4})\D*?[A-Z]*0*(\d+)/i.exec(no);
+  return m ? `${m[1]}-${m[2].padStart(10, "0")}` : no;
+};
+
+export interface ArrangedRow extends JoMonitorRow {
+  /** First row of its order's block (group on: the gap and Company / Order go here). */
+  blockStart: boolean;
+}
+
+export function arrangeJoRows(rows: JoMonitorRow[], view: Pick<JoView, "sortBy" | "dir">): ArrangedRow[] {
+  const sign = view.dir === "desc" ? -1 : 1;
+  const blocks = new Map<string, JoMonitorRow[]>();
+  for (const r of rows) {
+    const arr = blocks.get(r.quotationId) ?? [];
+    arr.push(r);
+    blocks.set(r.quotationId, arr);
+  }
+  const first = (rs: JoMonitorRow[], dept?: ProductionDeptKey) =>
+    rs.filter((r) => (!dept || r.dept === dept) && r.joNumber).map((r) => r.joNumber).sort(cmp)[0] ?? "";
+  const list = [...blocks.values()].map((rs) => {
+    const d = view.sortBy === "order" ? null : view.sortBy;
+    const inner = d ? [d, ...BLOCK_DEPTS.filter((x) => x !== d)] : BLOCK_DEPTS;
+    const sorted = [...rs].sort((a, b) => inner.indexOf(a.dept) - inner.indexOf(b.dept) || cmp(a.joNumber || "~", b.joNumber || "~"));
+    // Has the arranged-by department → its JO number; else it goes after, by order number.
+    const key = d ? first(rs, d) : orderKey(rs[0].orderNo);
+    return { rows: sorted, has: !!key, key, fallback: orderKey(rs[0].orderNo), orderNo: rs[0].orderNo };
+  });
+  list.sort((a, b) => {
+    if (a.has !== b.has) return a.has ? -1 : 1; // without one: always at the end
+    const k = a.has ? cmp(a.key, b.key) : cmp(a.fallback, b.fallback);
+    return sign * (k || cmp(a.orderNo, b.orderNo));
+  });
+  return list.flatMap((b) => b.rows.map((r, i) => ({ ...r, blockStart: i === 0 })));
+}
+
 /** Newest order first; within an order, the JOs in department and letter order. */
 export function sortJoRows(rows: JoMonitorRow[]): JoMonitorRow[] {
   const deptIdx = (d: string) => JO_MONITOR_DEPTS.findIndex((x) => x.key === d);

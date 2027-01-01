@@ -1,6 +1,6 @@
 import { getCurrentUser } from "@/lib/auth";
 import { getWorkflowRoles } from "@/lib/workflow-roles";
-import { joMonitoringAccess, loadJoMonitoring } from "@/lib/jo-monitoring-data";
+import { joMonitoringAccess, loadJoMonitoring, loadJoView } from "@/lib/jo-monitoring-data";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { JoMonitorTable } from "./jo-monitor-table";
 
@@ -21,7 +21,7 @@ export default async function JobOrderMonitoringPage() {
       </div>
     );
   }
-  const rows = await loadJoMonitoring(viewer, roles);
+  const [rows, view] = await Promise.all([loadJoMonitoring(viewer, roles), loadJoView(viewer.id)]);
   const todayYMD = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   return (
     <div className="space-y-4">
@@ -34,7 +34,7 @@ export default async function JobOrderMonitoringPage() {
           Remarks are typed here.
         </p>
       </div>
-      <JoMonitorTable rows={rows} todayYMD={todayYMD} />
+      <JoMonitorTable rows={rows} todayYMD={todayYMD} initialView={view} />
     </div>
   );
 }
