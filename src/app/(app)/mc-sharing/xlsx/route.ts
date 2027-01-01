@@ -28,7 +28,7 @@ export async function GET(req: Request) {
   const shareCells: string[] = [];
   let joRows: number[] = []; // the current several-JO order's job-order rows
   for (const r of rows) {
-    const note = [r.kind !== "jo" && !r.delivered ? "Not yet delivered — not in the Total Share" : "", r.paid ? `Share paid — ${r.paid.byName}${r.paid.note ? ` (${r.paid.note})` : ""}` : "", r.remark?.text ?? ""].filter(Boolean).join(" · ");
+    const note = [r.kind !== "jo" && !r.finished ? "Not yet finished — not in the Total Share" : "", r.paid ? `Share paid — ${r.paid.byName}${r.paid.note ? ` (${r.paid.note})` : ""}` : "", r.remark?.text ?? ""].filter(Boolean).join(" · ");
     if (r.kind === "jo") {
       // A job order of a several-JO order: its own amount and labor; the order total carries the rest.
       const row = ws.addRow([r.company, r.orderNo, r.joNumber, r.details, r.orderAmount, null, r.labor, null, null, r.statusLabel, note]);
@@ -47,12 +47,12 @@ export async function GET(req: Request) {
     // The sheet's own formulas.
     row.getCell(8).value = { formula: `SUM(E${n})-(F${n}+G${n})`, result: r.revenue ?? 0 };
     row.getCell(9).value = { formula: `SUM(H${n})*0.3`, result: r.share ?? 0 };
-    if (r.delivered) shareCells.push(`I${n}`);
+    if (r.finished) shareCells.push(`I${n}`);
     ws.addRow([]);
   }
   const total = ws.addRow(["Total Share"]);
   total.font = { bold: true };
-  total.getCell(9).value = { formula: shareCells.length ? `SUM(${shareCells.join(",")})` : "0", result: rows.filter((r) => r.delivered && r.share != null).reduce((a, r) => a + (r.share ?? 0), 0) };
+  total.getCell(9).value = { formula: shareCells.length ? `SUM(${shareCells.join(",")})` : "0", result: rows.filter((r) => r.finished && r.share != null).reduce((a, r) => a + (r.share ?? 0), 0) };
   for (const c of [5, 6, 7, 8, 9]) ws.getColumn(c).numFmt = "#,##0.00";
   ws.eachRow((row) => row.eachCell((cell) => { cell.alignment = { vertical: "top", wrapText: true }; }));
   const buf = await wb.xlsx.writeBuffer();

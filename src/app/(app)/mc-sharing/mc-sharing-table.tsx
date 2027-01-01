@@ -56,10 +56,10 @@ export function McSharingTable({ rows, todayYMD, initialYear, canPay, canOverrid
         })}
       </div>
       <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="mc-totals">
-        <span className="rounded-full border px-3 py-1">Total Share <b>{peso(t.total)}</b> <span className="text-muted-foreground">({t.delivered} delivered)</span></span>
+        <span className="rounded-full border px-3 py-1">Total Share <b>{peso(t.total)}</b> <span className="text-muted-foreground">({t.finished} finished)</span></span>
         <span className="rounded-full border px-3 py-1">Paid <b>{peso(t.paid)}</b></span>
         <span className="rounded-full border border-amber-300 bg-amber-50 px-3 py-1">Unpaid <b>{peso(t.unpaid)}</b></span>
-        {t.pendingDelivery !== 0 && <span className="rounded-full border px-3 py-1 text-muted-foreground">Not yet delivered (not counted) {peso(t.pendingDelivery)}</span>}
+        {t.pendingFinish !== 0 && <span className="rounded-full border px-3 py-1 text-muted-foreground">Not yet finished (not counted) {peso(t.pendingFinish)}</span>}
         <Button asChild size="sm" variant="outline" className="ml-auto h-8">
           <a href={`/mc-sharing/xlsx?year=${tab}`}><Download className="mr-1 h-4 w-4" /> Download Excel</a>
         </Button>
@@ -80,7 +80,7 @@ export function McSharingTable({ rows, todayYMD, initialYear, canPay, canOverrid
           {shown.length > 0 && (
             <tfoot>
               <tr className="border-t-2 bg-muted/40 font-semibold">
-                <td colSpan={8} className="px-2 py-2">Total Share{t.pendingDelivery !== 0 ? " (delivered job orders only)" : ""}</td>
+                <td colSpan={8} className="px-2 py-2">Total Share{t.pendingFinish !== 0 ? " (finished job orders only)" : ""}</td>
                 <td className="px-2 py-2 text-right tabular-nums" data-testid="mc-total-share">{peso(t.total)}</td>
                 <td colSpan={3} />
               </tr>
@@ -102,7 +102,7 @@ function Row({ r, canPay, canOverride }: { r: McShareRow; canPay: boolean; canOv
   const isJo = r.kind === "jo";
   const isOrder = r.kind === "order";
   const tone = isOrder ? "border-t-0 bg-sky-50/70 font-medium" : "border-t";
-  const dim = r.delivered ? "" : " text-muted-foreground" + (isOrder ? "" : " bg-muted/30");
+  const dim = r.finished ? "" : " text-muted-foreground" + (isOrder ? "" : " bg-muted/30");
   const blank = <td className={money}><span className="text-muted-foreground">—</span></td>;
   return (
     <tr className={`align-top ${tone}${dim}`} data-testid={isJo ? "mc-jo-row" : "mc-row"} data-kind={r.kind}>
@@ -139,7 +139,7 @@ function Row({ r, canPay, canOverride }: { r: McShareRow; canPay: boolean; canOv
       {r.share == null ? blank : <td className={`${money} font-semibold ${r.share < 0 ? "text-destructive" : ""}`}>{peso(r.share)}</td>}
       <td className="whitespace-nowrap px-2 py-1.5">
         {isOrder ? "" : r.statusLabel}
-        {!r.delivered && !isJo && <div className="text-[10px] font-medium text-amber-700">Not yet delivered — not in the Total Share</div>}
+        {!r.finished && !isJo && <div className="text-[10px] font-medium text-amber-700">Not yet finished — not in the Total Share</div>}
       </td>
       <td className="whitespace-nowrap px-2 py-1.5">
         {isJo ? null : r.paid ? (
@@ -148,13 +148,13 @@ function Row({ r, canPay, canOverride }: { r: McShareRow; canPay: boolean; canOv
             <div className="text-[10px] text-muted-foreground">{r.paid.byName}, {r.paid.at.slice(0, 10)}{r.paid.note ? ` — ${r.paid.note}` : ""}</div>
             {canPay && <button type="button" className="text-[10px] text-muted-foreground hover:text-destructive" disabled={busy} onClick={() => run(markMcSharePaid(r.quotationId, r.entryKey, false, ""))}>undo</button>}
           </span>
-        ) : canPay && r.delivered ? (
+        ) : canPay && r.finished ? (
           <Button size="sm" variant="outline" className="h-7" disabled={busy} onClick={() => {
             const note = window.prompt(`Mark the ${peso(r.share ?? 0)} share for ${isOrder ? r.orderNo : r.joNumber || r.entryKey} paid? Note (e.g. CV no.), optional:`);
             if (note !== null) run(markMcSharePaid(r.quotationId, r.entryKey, true, note));
           }}>Mark paid</Button>
         ) : (
-          <span className="text-muted-foreground">{r.delivered ? "Unpaid" : "—"}</span>
+          <span className="text-muted-foreground">{r.finished ? "Unpaid" : "—"}</span>
         )}
       </td>
       <td className="min-w-[180px] px-2 py-1.5">

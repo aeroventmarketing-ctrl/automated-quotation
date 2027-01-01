@@ -149,7 +149,7 @@ export async function loadMcSharing(): Promise<McShareRow[]> {
         entries: entriesBy.get(q.id) ?? {},
         jos: wf.motorJobOrders.map((jo, index) => {
           const joNumber = wf.mcJoBaseNo != null ? formatMotorControllerJoNumber(wf.mcJoBaseNo, wf.mcJoBaseYear ?? thisYear, index, wf.motorJobOrders.length) : "";
-          return { joNumber, index, jo, details: motorDetails(jo), year: joYear(jo.date, joNumber), delivered: status === "delivered", statusLabel: JO_STATUS_LABEL[status] };
+          return { joNumber, index, jo, details: motorDetails(jo), year: joYear(jo.date, joNumber), finished: status === "finished" || status === "qc_passed" || status === "delivered", statusLabel: JO_STATUS_LABEL[status] };
         }),
       }),
     );
