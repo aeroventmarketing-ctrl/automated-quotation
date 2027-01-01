@@ -18,7 +18,7 @@ import { getFinanceMonitor } from "@/lib/finance-monitor";
 import { UnreconciledPaymentsCard, CashVouchersCard, FinanceStatsRow } from "@/components/finance-monitor-cards";
 import { Badge } from "@/components/ui/badge";
 import { AutoRefresh } from "@/components/auto-refresh";
-import { ClipboardList, ShoppingCart, Wallet, CalendarDays, Percent, FileText, ChevronRight, CheckCircle2, Boxes, RotateCcw, ReceiptText, ClipboardCheck, Landmark } from "lucide-react";
+import { ClipboardList, ShoppingCart, Wallet, CalendarDays, Percent, FileText, ChevronRight, CheckCircle2, Boxes, RotateCcw, ReceiptText, ClipboardCheck, Landmark, Factory } from "lucide-react";
 import { formatCurrency } from "@/lib/utils";
 import type { TaskArea } from "@/lib/my-dashboard";
 import { getExpensesReport, getExpenseCheckRecon } from "../management/pnl-actions";
@@ -214,7 +214,7 @@ export default async function MyDashboardPage() {
   // `data.commissions` is in the condition, not just the row: a salesperson with
   // nothing pending has an empty `byArea`, and without this the whole row — and
   // with it their commissions tile — silently disappeared.
-  const ordersGrid = (data.byArea.length > 0 || manualReconCard || data.commissions || data.purchaserPlan) && (
+  const ordersGrid = (data.byArea.length > 0 || manualReconCard || data.commissions || data.purchaserPlan || data.joMonitoring) && (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-7">
       {data.byArea.map((a) => {
         const Icon = AREA_ICON[a.area];
@@ -253,14 +253,17 @@ export default async function MyDashboardPage() {
           one else's earnings are ever loaded); Accounting / the Payment Approver
           / admins see the same total as the Management Dashboard's tile.
           Two columns wide: the other tiles hold a one- or two-digit count, and a
-          peso amount squeezed into that width truncated to "₱4,0…". */}
+          peso amount squeezed into that width truncated to "₱4,0…". Narrowed to
+          one column when the Job Order Monitoring tile sits beside it (the owner:
+          *"put it … right side of the commissions tile and reduce the width of
+          commissions tile"*) — the amount then wraps instead of truncating. */}
       {data.commissions && (
-        <Link href="/commissions" className="col-span-2 rounded-lg outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring">
+        <Link href="/commissions" className={`${data.joMonitoring ? "" : "col-span-2 "}rounded-lg outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring`}>
           <Card className="h-full transition-colors hover:border-primary/40 hover:bg-accent">
             <CardContent className="flex items-center gap-3 py-4">
               <Percent className="h-6 w-6 shrink-0 text-pink-600" />
               <div className="min-w-0">
-                <div className="text-lg font-bold tabular-nums leading-none">
+                <div className={`${data.joMonitoring ? "break-all text-base" : "text-lg"} font-bold tabular-nums leading-none`}>
                   {formatCurrency(data.commissions.unpaid, "PHP")}
                 </div>
                 <div className="text-[11px] uppercase tracking-wide text-muted-foreground">Commissions</div>
@@ -269,6 +272,23 @@ export default async function MyDashboardPage() {
                     ? "none approved yet"
                     : `${data.commissions.count} approved${data.commissions.nextPayoutYMD ? ` · ${fmtRelease(data.commissions.nextPayoutYMD)}` : ""}`}
                 </div>
+              </div>
+            </CardContent>
+          </Card>
+        </Link>
+      )}
+      {/* Job Order Monitoring — the owner's "Job Order Monitoring.xlsx", live
+          (lib/jo-monitoring). Admins and the Plant Manager. The number is every
+          job order; overdue ones are flagged under it. */}
+      {data.joMonitoring && (
+        <Link href="/job-orders" className="rounded-lg outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring" data-testid="jo-monitoring-tile">
+          <Card className="h-full transition-colors hover:border-primary/40 hover:bg-accent">
+            <CardContent className="flex items-center gap-3 py-4">
+              <Factory className="h-6 w-6 shrink-0 text-indigo-600" />
+              <div className="min-w-0">
+                <div className="text-2xl font-bold tabular-nums leading-none">{data.joMonitoring.total}</div>
+                <div className="text-[11px] uppercase leading-tight tracking-wide text-muted-foreground">Job Order Monitoring</div>
+                {data.joMonitoring.overdue > 0 && <div className="text-[10px] font-medium leading-tight text-destructive">{data.joMonitoring.overdue} overdue</div>}
               </div>
             </CardContent>
           </Card>

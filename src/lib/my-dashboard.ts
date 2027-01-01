@@ -22,8 +22,9 @@ import { readRush, rushDaysLeft, rushWaitAlarm, rushWaitText, rushFirst } from "
 import { quotationJobOrderDepts } from "@/lib/job-order-autogen";
 import { readOrderWorkflow, pendingStep, phaseAnchor, requisitionDeptLabel, isMrfRequestorFor, isOfficeDept, PRODUCTION_DEPTS } from "@/lib/order-workflow";
 import { showsConfirmReceiptTask, accountNameSet } from "@/lib/mrf-confirm-task";
-import { isPlanActive, isPlanPoActive } from "@/lib/purchaser-plan";
+import { isPlanActive, isPlanPoActive, manilaDay } from "@/lib/purchaser-plan";
 import { purchaserPlanAccess } from "@/lib/purchaser-plan-access";
+import { canViewJoMonitoring, isJoOverdue, jobOrderRows } from "@/lib/jo-monitoring";
 import { isStockOnlyOrder, isBoughtInOnlyOrder, isDuctHardwareStockOnly } from "@/lib/department-pnl";
 import { getNotificationBaseline, passesNotificationBaseline } from "@/lib/notification-baseline";
 import { getAlertGoLive, alertPasses } from "@/lib/alert-golive";
@@ -141,6 +142,8 @@ export interface MyDashboard {
   materialsTotal: number;
   /** The Purchase Plan tile — null for anyone it isn't for. */
   purchaserPlan: { openMrfs: number } | null;
+  /** The Job Order Monitoring tile (admins, Plant Manager): every job order, and how many are overdue. */
+  joMonitoring: { total: number; overdue: number } | null;
   // Supplier-return lifecycle — shown to Admin, Purchaser, Warehouse, Plant
   // Manager and Logistics.
   returnsFeed: ReturnNote[];
@@ -248,6 +251,10 @@ export async function buildMyDashboard(user: User): Promise<MyDashboard> {
   // The Purchase Plan tile: its count is the open MRFs on the paid orders this
   // loop already walks, so the tile costs no read of its own.
   const seesPurchaserPlan = purchaserPlanAccess(user, assignments).canView;
+  // Job Order Monitoring tile — counted in the order loop below, no read of its own.
+  const seesJoMonitoring = canViewJoMonitoring({ admin: isAdmin(user), plantManager: userHasWorkflowRole(assignments, user.id, "plant_manager") });
+  const joMon = { total: 0, overdue: 0 };
+  const joToday = manilaDay(new Date()) ?? "";
   let planOpenMrfs = 0;
   // Rejected / cancelled MRFs live in their own box under the plan, so the tile
   // must leave them out too — its number is the plan's row count. That needs each
@@ -394,6 +401,11 @@ export async function buildMyDashboard(user: User): Promise<MyDashboard> {
           since: rush.requestedAt || undefined,
           createdAt: rush.requestedAt || q.createdAt.toISOString(),
         });
+      }
+      if (seesJoMonitoring) {
+        const jos = jobOrderRows({ quotationId: q.id, company: "", orderNo: "", sortKey: "", items: [], wf, remarks: {} });
+        joMon.total += jos.length;
+        joMon.overdue += jos.filter((r) => isJoOverdue(r, joToday)).length;
       }
       if (seesPurchaserPlan) planOpenMrfs += wf.materialRequests.filter((m) => isPlanActive(m.status, planPrStatuses.get(m.id) ?? [])).length;
       // The order's creation instant — a go-live gate applied to every pending
@@ -1173,6 +1185,7 @@ export async function buildMyDashboard(user: User): Promise<MyDashboard> {
     materialsFeed: visibleFeed.slice(0, MATERIALS_FEED_ROWS),
     materialsTotal: visibleFeed.length,
     purchaserPlan: seesPurchaserPlan ? { openMrfs: planOpenMrfs } : null,
+    joMonitoring: seesJoMonitoring ? joMon : null,
     returnsFeed: visibleReturns.slice(0, RETURNS_FEED_ROWS),
     poSummary,
     commissions,
