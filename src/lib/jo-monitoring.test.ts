@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readOrderWorkflow } from "./order-workflow";
 import { EMPTY_FANS_JO } from "./job-order";
-import { fanDetails, isJoOverdue, jobOrderRows, orderQcAndDelivery, coerceJoRemarks, arrangeJoRows, coerceJoView, DEFAULT_JO_VIEW, canViewJoMonitoring, type JoMonitorRow } from "./jo-monitoring";
+import { fanDetails, isJoOverdue, jobOrderRows, orderQcAndDelivery, coerceJoRemarks, arrangeJoRows, coerceJoView, DEFAULT_JO_VIEW, canViewJoMonitoring, joYear, joYears, inYearTab, type JoMonitorRow } from "./jo-monitoring";
 
 const fan = { ...EMPTY_FANS_JO, quantity: "1", uom: "pc.", bladeDiameter: "27", project: "CEB", motorHp: "7.5 HP, 3PH, TECO", voltage: "400", motorBrand: "TECO", enclosure: "TEFC", targetDate: "2026-02-12" };
 
@@ -92,7 +92,7 @@ describe("jo-monitoring", () => {
     it("a saved view is cleaned up; the default is by Fans & Blowers JO, ascending, grouped", () => {
       expect(coerceJoView(null)).toEqual(DEFAULT_JO_VIEW);
       expect(DEFAULT_JO_VIEW).toMatchObject({ sortBy: "fans", dir: "asc", group: true });
-      expect(coerceJoView({ sortBy: "motor", dir: "desc", group: false, dept: "x", status: "overdue" })).toEqual({ sortBy: "motor", dir: "desc", group: false, dept: "", status: "overdue" });
+      expect(coerceJoView({ sortBy: "motor", dir: "desc", group: false, dept: "x", status: "overdue" })).toEqual({ sortBy: "motor", dir: "desc", group: false, dept: "", status: "overdue", year: "" });
     });
   });
 });
@@ -104,5 +104,23 @@ describe("who sees Job Order Monitoring", () => {
     expect(canViewJoMonitoring({ ...none, admin: true })).toBe(true);
     expect(canViewJoMonitoring({ ...none, plantManager: true })).toBe(true);
     expect(canViewJoMonitoring({ ...none, engineer: true })).toBe(true);
+  });
+});
+
+describe("year tabs", () => {
+  it("the JO's date made, else the year in its number", () => {
+    expect(joYear("2026-12-30", "AFBM-JO2700001")).toBe(2026);
+    expect(joYear("", "AFBM-JO2600125a")).toBe(2026);
+    expect(joYear(undefined, "MC-JO2700003")).toBe(2027);
+    expect(joYear("", "")).toBeNull();
+  });
+  it("tabs: every year present plus the current one, newest first; '' means this year", () => {
+    expect(joYears([{ year: 2026 }, { year: null }, { year: 2026 }], 2027)).toEqual([2027, 2026]);
+    expect(inYearTab({ year: 2027 }, "", 2027)).toBe(true);
+    expect(inYearTab({ year: 2026 }, "", 2027)).toBe(false);
+    expect(inYearTab({ year: 2026 }, "2026", 2027)).toBe(true);
+    expect(inYearTab({ year: null }, "all", 2027)).toBe(true);
+    expect(coerceJoView({ year: "2026" }).year).toBe("2026");
+    expect(coerceJoView({ year: "26" }).year).toBe("");
   });
 });

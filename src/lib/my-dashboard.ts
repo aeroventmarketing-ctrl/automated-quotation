@@ -142,8 +142,8 @@ export interface MyDashboard {
   materialsTotal: number;
   /** The Purchase Plan tile — null for anyone it isn't for. */
   purchaserPlan: { openMrfs: number } | null;
-  /** The Job Order Monitoring tile (admins, Plant Manager): every job order, and how many are overdue. */
-  joMonitoring: { total: number; overdue: number } | null;
+  /** The Job Order Monitoring tile: this year's job orders, and how many are overdue. */
+  joMonitoring: { total: number; overdue: number; year: number } | null;
   // Supplier-return lifecycle — shown to Admin, Purchaser, Warehouse, Plant
   // Manager and Logistics.
   returnsFeed: ReturnNote[];
@@ -253,8 +253,8 @@ export async function buildMyDashboard(user: User): Promise<MyDashboard> {
   const seesPurchaserPlan = purchaserPlanAccess(user, assignments).canView;
   // Job Order Monitoring tile — counted in the order loop below, no read of its own.
   const seesJoMonitoring = canViewJoMonitoring({ admin: isAdmin(user), plantManager: userHasWorkflowRole(assignments, user.id, "plant_manager"), engineer: user.role === "ENGINEER" });
-  const joMon = { total: 0, overdue: 0 };
   const joToday = manilaDay(new Date()) ?? "";
+  const joMon = { total: 0, overdue: 0, year: Number(joToday.slice(0, 4)) };
   let planOpenMrfs = 0;
   // Rejected / cancelled MRFs live in their own box under the plan, so the tile
   // must leave them out too — its number is the plan's row count. That needs each
@@ -404,8 +404,10 @@ export async function buildMyDashboard(user: User): Promise<MyDashboard> {
       }
       if (seesJoMonitoring) {
         const jos = jobOrderRows({ quotationId: q.id, company: "", orderNo: "", sortKey: "", items: [], wf, remarks: {} });
-        joMon.total += jos.length;
-        joMon.overdue += jos.filter((r) => isJoOverdue(r, joToday)).length;
+        // This year's job orders (the year tabs' rule: the JO's "date made").
+        const thisYear = jos.filter((r) => r.year === Number(joToday.slice(0, 4)));
+        joMon.total += thisYear.length;
+        joMon.overdue += thisYear.filter((r) => isJoOverdue(r, joToday)).length;
       }
       if (seesPurchaserPlan) planOpenMrfs += wf.materialRequests.filter((m) => isPlanActive(m.status, planPrStatuses.get(m.id) ?? [])).length;
       // The order's creation instant — a go-live gate applied to every pending

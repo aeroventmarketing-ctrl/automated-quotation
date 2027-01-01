@@ -67,6 +67,12 @@ export interface JoMonitorRow {
   remark: JoRemark | null;
   /** Newest first: the order's sale date, for sorting. */
   sortKey: string;
+  /**
+   * The year tab the JO sits under: the year of its "date made", else the year
+   * in its number (AFBM-JO26… → 2026). Each JO by itself — an order whose JOs
+   * were made in two years shows in both tabs.
+   */
+  year: number | null;
 }
 
 const t = (v: unknown) => (v == null ? "" : String(v)).trim();
@@ -177,6 +183,26 @@ export function joStatus(
   return jo.status === "finished" ? "finished" : jo.status === "in_production" ? "in_production" : "released";
 }
 
+/** The JO's year: its "date made", else the two digits after "JO" in its number. */
+export function joYear(made: string | undefined | null, joNumber: string): number | null {
+  const d = ymd(made);
+  if (d) return Number(d.slice(0, 4));
+  const m = /-JO(\d{2})\d/.exec(joNumber);
+  return m ? 2000 + Number(m[1]) : null;
+}
+
+/** The year tabs: every year a JO sits in, plus the current one; newest first. */
+export function joYears(rows: Pick<JoMonitorRow, "year">[], currentYear: number): number[] {
+  return [...new Set([currentYear, ...rows.map((r) => r.year).filter((y): y is number => y != null)])].sort((a, b) => b - a);
+}
+
+/** "" (never chosen) → the current year; "all" → every year; "2026" → that year. */
+export function inYearTab(r: Pick<JoMonitorRow, "year">, tab: string, currentYear: number): boolean {
+  if (tab === "all") return true;
+  const want = tab ? Number(tab) : currentYear;
+  return r.year === want;
+}
+
 export interface JoOrderInput {
   quotationId: string;
   company: string;
@@ -194,7 +220,7 @@ export function jobOrderRows(o: JoOrderInput): JoMonitorRow[] {
   const phase5 = orderQcAndDelivery(wf);
   const isolator = isolatorText(o.items);
   const rows: JoMonitorRow[] = [];
-  const push = (dept: ProductionDeptKey, index: number, joNumber: string, details: string, deadline: string | null) => {
+  const push = (dept: ProductionDeptKey, index: number, joNumber: string, details: string, deadline: string | null, made: string) => {
     const key = `${o.quotationId}:${joNumber || `${dept}${index}`}`;
     rows.push({
       key,
@@ -211,18 +237,19 @@ export function jobOrderRows(o: JoOrderInput): JoMonitorRow[] {
       dateChecked: phase5.checked,
       deliveryDate: phase5.delivered,
       deliveryNote: phase5.note,
+      year: joYear(made, joNumber),
       remark: o.remarks[joNumber || `${dept}${index}`] ?? null,
       sortKey: o.sortKey,
     });
   };
   wf.fansJobOrders.forEach((j, i) =>
-    push("fans", i, wf.joBaseNo != null ? formatJoNumber(wf.joBaseNo, wf.joBaseYear ?? year, i, wf.fansJobOrders.length) : "", fanDetails(j), ymd(j.targetDate)));
+    push("fans", i, wf.joBaseNo != null ? formatJoNumber(wf.joBaseNo, wf.joBaseYear ?? year, i, wf.fansJobOrders.length) : "", fanDetails(j), ymd(j.targetDate), j.date));
   wf.ductJobOrders.forEach((j, i) =>
-    push("duct", i, wf.ductJoBaseNo != null ? formatDuctJoNumber(wf.ductJoBaseNo, wf.ductJoBaseYear ?? year, i, wf.ductJobOrders.length) : "", ductDetails(j), ymd(j.dueDate)));
+    push("duct", i, wf.ductJoBaseNo != null ? formatDuctJoNumber(wf.ductJoBaseNo, wf.ductJoBaseYear ?? year, i, wf.ductJobOrders.length) : "", ductDetails(j), ymd(j.dueDate), j.date));
   wf.accessoriesJobOrders.forEach((j, i) =>
-    push("accessories", i, wf.accJoBaseNo != null ? formatAccessoriesJoNumber(wf.accJoBaseNo, wf.accJoBaseYear ?? year, i, wf.accessoriesJobOrders.length) : "", accessoryDetails(j), ymd(j.dueDate)));
+    push("accessories", i, wf.accJoBaseNo != null ? formatAccessoriesJoNumber(wf.accJoBaseNo, wf.accJoBaseYear ?? year, i, wf.accessoriesJobOrders.length) : "", accessoryDetails(j), ymd(j.dueDate), j.date));
   wf.motorJobOrders.forEach((j, i) =>
-    push("motor", i, wf.mcJoBaseNo != null ? formatMotorControllerJoNumber(wf.mcJoBaseNo, wf.mcJoBaseYear ?? year, i, wf.motorJobOrders.length) : "", motorDetails(j), ymd(j.dueDate)));
+    push("motor", i, wf.mcJoBaseNo != null ? formatMotorControllerJoNumber(wf.mcJoBaseNo, wf.mcJoBaseYear ?? year, i, wf.motorJobOrders.length) : "", motorDetails(j), ymd(j.dueDate), j.date));
   // The isolators are quoted with the fans: they sit on the order's first fan
   // row (the sheet's layout), or its first row when it has no fan JO.
   if (isolator && rows.length) (rows.find((r) => r.dept === "fans") ?? rows[0]).isolator = isolator;
@@ -256,8 +283,9 @@ export interface JoView {
   group: boolean;
   dept: string; // "" = all
   status: string; // "" = all, "overdue", or a JoMonitorStatus
+  year: string; // "" = the current year (first visit), "all", or "2026"
 }
-export const DEFAULT_JO_VIEW: JoView = { sortBy: "fans", dir: "asc", group: true, dept: "", status: "" };
+export const DEFAULT_JO_VIEW: JoView = { sortBy: "fans", dir: "asc", group: true, dept: "", status: "", year: "" };
 export const JO_VIEW_PREFIX = "jo-monitor-view:";
 
 export function coerceJoView(v: unknown): JoView {
@@ -265,7 +293,8 @@ export function coerceJoView(v: unknown): JoView {
   const sortBy = JO_SORT_OPTIONS.some((x) => x.key === o.sortBy) ? (o.sortBy as JoSortBy) : DEFAULT_JO_VIEW.sortBy;
   const dept = JO_MONITOR_DEPTS.some((d) => d.key === o.dept) ? String(o.dept) : "";
   const status = o.status === "overdue" || Object.prototype.hasOwnProperty.call(JO_STATUS_LABEL, String(o.status)) ? String(o.status) : "";
-  return { sortBy, dir: o.dir === "desc" ? "desc" : "asc", group: o.group !== false, dept, status };
+  const year = o.year === "all" || /^\d{4}$/.test(String(o.year ?? "")) ? String(o.year) : "";
+  return { sortBy, dir: o.dir === "desc" ? "desc" : "asc", group: o.group !== false, dept, status, year };
 }
 
 /** The department order inside an order block: the arranged-by department first. */

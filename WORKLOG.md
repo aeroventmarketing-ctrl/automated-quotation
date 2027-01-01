@@ -1,3 +1,20 @@
+## 2027-01-01 · Job Order Monitoring: a tab per year (by the date the JO was made)
+
+The owner: *"Make a tab for year 2026 and place and group all job orders for year 2026, date of making job order
+will be the reference to which year it should belong."* Answers: a tab per year plus All; a JO with no date made
+goes by the year in its number; each JO in its own year; the tile counts the current year.
+
+- **Year tabs** above the filters — every year a JO was made in, plus the current year, newest first, then
+  **All years** — each with its count. A JO's year is its "date made"; without one, the year in its number
+  (AFBM-JO26… → 2026). Each JO by itself, so an order whose JOs were made in two years shows in both tabs.
+- The chosen tab is saved with the user's arrangement; the first visit opens on the current year. Arrangement,
+  grouping and filters work inside the tab; the Excel download is that tab's ("Job Order Monitoring 2026 ….xlsx").
+- **Tile**: this year's job orders and overdue, with the year under the title; it opens on that year's tab.
+
+Verified on the role harness: JOs made Dec 2026 (and one with no date, AFBM-JO2600125a) under 2026, a Duct JO made
+Jan 2027 under 2027; tile "1 · 2027" opened the 2027 tab; the 2026 tab was remembered on return; All years = 5.
+Tests: `jo-monitoring.test.ts` (year tabs).
+
 ## 2027-01-01 · Job Order Monitoring for Engineers (and the Plant Manager)
 
 The owner: *"show Job Order Monitoring to Plant Manager role and Engineer role"*. The Plant Manager already had

@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, Download, Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { JO_MONITOR_DEPTS, JO_SORT_OPTIONS, JO_STATUS_LABEL, arrangeJoRows, isJoOverdue, type JoMonitorRow, type JoMonitorStatus, type JoSortBy, type JoView } from "@/lib/jo-monitoring";
+import { JO_MONITOR_DEPTS, JO_SORT_OPTIONS, JO_STATUS_LABEL, arrangeJoRows, inYearTab, isJoOverdue, joYears, type JoMonitorRow, type JoMonitorStatus, type JoSortBy, type JoView } from "@/lib/jo-monitoring";
 import { saveJoRemark, saveJoView } from "./actions";
 
 const fmt = (ymd: string | null) => {
@@ -30,6 +30,11 @@ export function JoMonitorTable({ rows, todayYMD, initialView }: { rows: JoMonito
   // to their account on every change (lib/jo-monitoring JoView).
   const [view, setView] = useState<JoView>(initialView);
   const { dept, status, sortBy, dir, group } = view;
+  // Year tabs (the JO's "date made"; lib/jo-monitoring joYear). "" = never chosen → this year.
+  const currentYear = Number(todayYMD.slice(0, 4));
+  const years = useMemo(() => joYears(rows, currentYear), [rows, currentYear]);
+  const tab = view.year || String(currentYear);
+  const yearRows = useMemo(() => rows.filter((r) => inYearTab(r, tab, currentYear)), [rows, tab, currentYear]);
   const set = (patch: Partial<JoView>) => setView((v) => ({ ...v, ...patch }));
   const setDept = (d: string) => set({ dept: d });
   const setStatus = (st: string) => set({ status: st });
@@ -40,16 +45,28 @@ export function JoMonitorTable({ rows, todayYMD, initialView }: { rows: JoMonito
   }, [view]);
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    return arrangeJoRows(rows.filter((r) =>
+    return arrangeJoRows(yearRows.filter((r) =>
       (!dept || r.dept === dept) &&
       (!status || (status === "overdue" ? isJoOverdue(r, todayYMD) : r.status === status)) &&
       (!needle || [r.company, r.orderNo, r.joNumber, r.details, r.isolator, r.remark?.text ?? ""].some((s) => s.toLowerCase().includes(needle)))), { sortBy, dir });
-  }, [rows, q, dept, status, todayYMD, sortBy, dir]);
-  const overdue = rows.filter((r) => isJoOverdue(r, todayYMD)).length;
-  const params = new URLSearchParams({ sort: sortBy, dir, group: group ? "1" : "0", dept, status, ...(q.trim() ? { q: q.trim() } : {}) });
+  }, [yearRows, q, dept, status, todayYMD, sortBy, dir]);
+  const overdue = yearRows.filter((r) => isJoOverdue(r, todayYMD)).length;
+  const params = new URLSearchParams({ sort: sortBy, dir, group: group ? "1" : "0", dept, status, year: tab, ...(q.trim() ? { q: q.trim() } : {}) });
 
   return (
     <div className="space-y-3">
+      <div className="flex flex-wrap gap-1 border-b" role="tablist" aria-label="Year">
+        {[...years.map(String), "all"].map((y) => {
+          const n = y === "all" ? rows.length : rows.filter((r) => r.year === Number(y)).length;
+          const on = tab === y;
+          return (
+            <button key={y} type="button" role="tab" aria-selected={on} onClick={() => set({ year: y })}
+              className={`-mb-px rounded-t-md border px-4 py-1.5 text-sm font-medium ${on ? "border-b-background bg-background text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
+              {y === "all" ? "All years" : y} <span className="text-xs text-muted-foreground">({n})</span>
+            </button>
+          );
+        })}
+      </div>
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <div className="relative">
           <Search className="absolute left-2 top-2 h-4 w-4 text-muted-foreground" />
@@ -76,7 +93,7 @@ export function JoMonitorTable({ rows, todayYMD, initialView }: { rows: JoMonito
           <input type="checkbox" checked={group} onChange={(e) => set({ group: e.target.checked })} aria-label="Group by order" />
           Group by order
         </label>
-        <span className="text-muted-foreground">{shown.length} of {rows.length} job orders</span>
+        <span className="text-muted-foreground">{shown.length} of {yearRows.length} job orders{tab === "all" ? "" : ` in ${tab}`}</span>
         <Button asChild size="sm" variant="outline" className="ml-auto h-8">
           <a href={`/job-orders/xlsx${params.size ? `?${params}` : ""}`}><Download className="mr-1 h-4 w-4" /> Download Excel</a>
         </Button>
