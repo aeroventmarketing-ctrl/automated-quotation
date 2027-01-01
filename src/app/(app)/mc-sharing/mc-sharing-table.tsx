@@ -7,9 +7,9 @@ import { Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatCurrency } from "@/lib/utils";
-import { inYearTab, joYears } from "@/lib/jo-monitoring";
-import { mcTotals, type McShareRow } from "@/lib/mc-sharing";
-import { markMcSharePaid, overrideMcMaterials, saveMcRemark } from "./actions";
+import { inYearTab, joYears, JO_STATUS_LABEL, type JoMonitorStatus } from "@/lib/jo-monitoring";
+import { mcTotals, MC_EDITABLE_LABEL, type McEditable, type McShareRow } from "@/lib/mc-sharing";
+import { markMcSharePaid, overrideMcAmount, overrideMcStatus, saveMcRemark } from "./actions";
 
 const peso = (n: number) => formatCurrency(n, "PHP");
 
@@ -92,55 +92,84 @@ export function McSharingTable({ rows, todayYMD, initialYear, canPay, canOverrid
   );
 }
 
+/** A money cell; an admin can set it by hand (the computed figure stays visible) and put it back. */
+function AmountCell({ r, field, value, canOverride, strong }: { r: McShareRow; field: McEditable; value: number | null; canOverride: boolean; strong?: boolean }) {
+  const { busy, err, run } = useRun();
+  const [editing, setEditing] = useState(false);
+  const [v, setV] = useState("");
+  const cls = "px-2 py-1.5 text-right tabular-nums whitespace-nowrap";
+  if (value == null) return <td className={cls}><span className="text-muted-foreground">—</span></td>;
+  const ov = r.overrides[field];
+  const can = canOverride && r.editable.includes(field);
+  const label = `${MC_EDITABLE_LABEL[field]} for ${r.kind === "order" ? `${r.orderNo} (order total)` : r.joNumber || r.entryKey}`;
+  return (
+    <td className={`${cls} ${value < 0 ? "text-destructive" : ""} ${strong ? "font-semibold" : ""}`} data-field={field}>
+      {editing ? (
+        <span className="flex items-center justify-end gap-1">
+          <Input className="h-7 w-24 text-right" value={v} onChange={(e) => setV(e.target.value)} inputMode="decimal" aria-label={label} autoFocus />
+          <Button size="sm" className="h-7 px-2" disabled={busy || !v.trim() || !Number.isFinite(Number(v.replace(/,/g, "")))} onClick={() => run(overrideMcAmount(r.quotationId, r.entryKey, field, Number(v.replace(/,/g, ""))), () => setEditing(false))}>Save</Button>
+          <Button size="sm" variant="ghost" className="h-7 px-1" onClick={() => setEditing(false)} aria-label="Cancel">×</Button>
+        </span>
+      ) : (
+        <>
+          {peso(value)}
+          {ov && <div className="text-[10px] font-normal leading-tight text-muted-foreground">set by {ov.byName}<br />computed {peso(r.computed[field] ?? 0)}</div>}
+          {field === "labor" && r.laborUnknown.length > 0 && !ov && <div className="text-[10px] text-amber-700">no rate for {r.laborUnknown.join(", ")}</div>}
+          {can && (
+            <div className="text-[10px] font-normal">
+              <button type="button" className="text-primary hover:underline" onClick={() => { setV(String(value)); setEditing(true); }} aria-label={`Edit ${label}`}>edit</button>
+              {ov && <> · <button type="button" className="text-primary hover:underline" disabled={busy} onClick={() => run(overrideMcAmount(r.quotationId, r.entryKey, field, null))}>use computed</button></>}
+            </div>
+          )}
+        </>
+      )}
+      {err && <p className="whitespace-normal text-[10px] text-destructive">{err}</p>}
+    </td>
+  );
+}
+
+/** Status; an admin can set it (Finished or later counts toward the Total Share). */
+function StatusCell({ r, canOverride }: { r: McShareRow; canOverride: boolean }) {
+  const { busy, err, run } = useRun();
+  const isJo = r.kind === "jo";
+  const can = canOverride && !isJo;
+  return (
+    <td className="whitespace-nowrap px-2 py-1.5" data-field="status">
+      {can ? (
+        <select className="h-7 rounded border bg-background px-1 text-xs" value={r.status} disabled={busy} aria-label={`Status for ${r.kind === "order" ? `${r.orderNo} (order total)` : r.joNumber || r.entryKey}`}
+          onChange={(e) => run(overrideMcStatus(r.quotationId, r.entryKey, e.target.value === r.statusComputed ? null : e.target.value))}>
+          {(Object.keys(JO_STATUS_LABEL) as JoMonitorStatus[]).map((k) => <option key={k} value={k}>{JO_STATUS_LABEL[k]}{k === r.statusComputed ? " (workflow)" : ""}</option>)}
+        </select>
+      ) : (
+        r.kind === "order" ? "" : r.statusLabel
+      )}
+      {r.statusOverride && !isJo && <div className="text-[10px] leading-tight text-muted-foreground">set by {r.statusOverride.byName}<br />workflow: {JO_STATUS_LABEL[r.statusComputed]}</div>}
+      {!r.finished && !isJo && <div className="text-[10px] font-medium text-amber-700">Not yet finished — not in the Total Share</div>}
+      {err && <p className="text-[10px] text-destructive">{err}</p>}
+    </td>
+  );
+}
+
 function Row({ r, canPay, canOverride }: { r: McShareRow; canPay: boolean; canOverride: boolean }) {
   const { busy, err, run } = useRun();
-  const [editMat, setEditMat] = useState(false);
-  const [mat, setMat] = useState(String(r.materials));
   const [editRemark, setEditRemark] = useState(false);
   const [remark, setRemark] = useState(r.remark?.text ?? "");
-  const money = "px-2 py-1.5 text-right tabular-nums whitespace-nowrap";
   const isJo = r.kind === "jo";
   const isOrder = r.kind === "order";
   const tone = isOrder ? "border-t-0 bg-sky-50/70 font-medium" : "border-t";
   const dim = r.finished ? "" : " text-muted-foreground" + (isOrder ? "" : " bg-muted/30");
-  const blank = <td className={money}><span className="text-muted-foreground">—</span></td>;
   return (
     <tr className={`align-top ${tone}${dim}`} data-testid={isJo ? "mc-jo-row" : "mc-row"} data-kind={r.kind}>
       <td className="min-w-[140px] px-2 py-1.5">{isOrder ? "" : r.company}</td>
       <td className="whitespace-nowrap px-2 py-1.5">{isOrder ? <span className="text-xs">Order total</span> : <Link className="text-primary hover:underline" href={`/orders/${r.quotationId}`}>{r.orderNo}</Link>}</td>
       <td className="whitespace-nowrap px-2 py-1.5">{isOrder ? <span className="text-muted-foreground">{r.joNumber}</span> : <Link className="text-primary hover:underline" href={`/orders/${r.quotationId}#phase-2`}>{r.joNumber || "(no number yet)"}</Link>}</td>
       <td className="min-w-[220px] max-w-[320px] px-2 py-1.5">{r.details}</td>
-      <td className={money}>{peso(r.orderAmount)}</td>
-      {r.materials == null ? blank : <td className={money}>
-        {editMat ? (
-          <span className="flex items-center justify-end gap-1">
-            <Input className="h-7 w-24 text-right" value={mat} onChange={(e) => setMat(e.target.value)} inputMode="decimal" aria-label={`Materials for ${r.entryKey}`} />
-            <Button size="sm" className="h-7 px-2" disabled={busy} onClick={() => run(overrideMcMaterials(r.quotationId, r.entryKey, Number(mat.replace(/,/g, ""))), () => setEditMat(false))}>Save</Button>
-            <Button size="sm" variant="ghost" className="h-7 px-1" onClick={() => setEditMat(false)}>×</Button>
-          </span>
-        ) : (
-          <>
-            {peso(r.materials)}
-            {r.materialsOverride && <div className="text-[10px] text-muted-foreground">set by {r.materialsOverride.byName} (computed {peso(r.materialsComputed ?? 0)})</div>}
-            {canOverride && (
-              <div className="text-[10px]">
-                <button type="button" className="text-primary hover:underline" onClick={() => { setMat(String(r.materials)); setEditMat(true); }}>edit</button>
-                {r.materialsOverride && <> · <button type="button" className="text-primary hover:underline" disabled={busy} onClick={() => run(overrideMcMaterials(r.quotationId, r.entryKey, null))}>use computed</button></>}
-              </div>
-            )}
-          </>
-        )}
-      </td>}
-      <td className={money}>
-        {peso(r.labor)}
-        {r.laborUnknown.length > 0 && <div className="text-[10px] text-amber-700">no rate for {r.laborUnknown.join(", ")}</div>}
-      </td>
-      {r.revenue == null ? blank : <td className={`${money} ${r.revenue < 0 ? "text-destructive" : ""}`}>{peso(r.revenue)}</td>}
-      {r.share == null ? blank : <td className={`${money} font-semibold ${r.share < 0 ? "text-destructive" : ""}`}>{peso(r.share)}</td>}
-      <td className="whitespace-nowrap px-2 py-1.5">
-        {isOrder ? "" : r.statusLabel}
-        {!r.finished && !isJo && <div className="text-[10px] font-medium text-amber-700">Not yet finished — not in the Total Share</div>}
-      </td>
+      <AmountCell r={r} field="orderAmount" value={r.orderAmount} canOverride={canOverride} />
+      <AmountCell r={r} field="materials" value={r.materials} canOverride={canOverride} />
+      <AmountCell r={r} field="labor" value={r.labor} canOverride={canOverride} />
+      <AmountCell r={r} field="revenue" value={r.revenue} canOverride={canOverride} />
+      {r.share == null ? <td className="px-2 py-1.5 text-right"><span className="text-muted-foreground">—</span></td> : <td className={`whitespace-nowrap px-2 py-1.5 text-right font-semibold tabular-nums ${r.share < 0 ? "text-destructive" : ""}`}>{peso(r.share)}</td>}
+      <StatusCell r={r} canOverride={canOverride} />
       <td className="whitespace-nowrap px-2 py-1.5">
         {isJo ? null : r.paid ? (
           <span>
