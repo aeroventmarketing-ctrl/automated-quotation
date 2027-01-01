@@ -27,6 +27,7 @@
  * Read-only over the order workflow and purchasing: nothing here changes a step.
  */
 import type { MotorControllerJobOrder } from "@/lib/motor-controller-job-order";
+import { JO_STATUS_LABEL, type JoMonitorStatus } from "@/lib/jo-monitoring";
 
 export const MC_SHARE_PREFIX = "mc-share:";
 export const MC_SHARE_RATE = 0.3;
@@ -63,12 +64,26 @@ export function joLabor(jo: Pick<MotorControllerJobOrder, "lines">): { labor: nu
   return { labor: round2(labor), pieces, unknown };
 }
 
+/** The money columns an admin can set by hand (the row shows the computed figure beside it). */
+export const MC_EDITABLE = ["orderAmount", "materials", "labor", "revenue"] as const;
+export type McEditable = (typeof MC_EDITABLE)[number];
+export const MC_EDITABLE_LABEL: Record<McEditable, string> = { orderAmount: "Order Amount", materials: "Materials Amount", labor: "Labor", revenue: "Revenue" };
+export type McOverride = { amount: number; byName: string; at: string };
+
 export interface McShareEntry {
   paid?: { byName: string; at: string; note: string };
   remark?: { text: string; byName: string; at: string };
-  /** Admin override of the computed materials amount. */
-  materials?: { amount: number; byName: string; at: string };
+  /** Admin overrides of the computed amounts. */
+  orderAmount?: McOverride;
+  materials?: McOverride;
+  labor?: McOverride;
+  revenue?: McOverride;
+  /** Admin override of the status — decides whether the share counts (Finished or later). */
+  status?: { value: JoMonitorStatus; byName: string; at: string };
 }
+
+/** Finished or later: the share counts toward the Total Share. */
+export const countsAsFinished = (st: JoMonitorStatus) => st === "finished" || st === "qc_passed" || st === "delivered";
 
 export function coerceMcShare(v: unknown): Record<string, McShareEntry> {
   if (!v || typeof v !== "object") return {};
@@ -80,9 +95,15 @@ export function coerceMcShare(v: unknown): Record<string, McShareEntry> {
     const e: McShareEntry = {};
     if (o.paid && typeof o.paid === "object") e.paid = { byName: s(o.paid.byName), at: s(o.paid.at), note: s(o.paid.note).slice(0, 200) };
     if (o.remark && typeof o.remark === "object" && s(o.remark.text)) e.remark = { text: s(o.remark.text).slice(0, 500), byName: s(o.remark.byName), at: s(o.remark.at) };
-    if (o.materials && typeof o.materials === "object" && Number.isFinite(Number(o.materials.amount)) && Number(o.materials.amount) >= 0)
-      e.materials = { amount: round2(Number(o.materials.amount)), byName: s(o.materials.byName), at: s(o.materials.at) };
-    if (e.paid || e.remark || e.materials) out[k] = e;
+    for (const f of MC_EDITABLE) {
+      const x = o[f];
+      // Revenue may be negative (a loss); the amounts may not.
+      if (x && typeof x === "object" && x.amount !== "" && x.amount != null && Number.isFinite(Number(x.amount)) && (f === "revenue" || Number(x.amount) >= 0))
+        e[f] = { amount: round2(Number(x.amount)), byName: s(x.byName), at: s(x.at) };
+    }
+    if (o.status && typeof o.status === "object" && Object.prototype.hasOwnProperty.call(JO_STATUS_LABEL, s(o.status.value)))
+      e.status = { value: s(o.status.value) as JoMonitorStatus, byName: s(o.status.byName), at: s(o.status.at) };
+    if (Object.keys(e).length) out[k] = e;
   }
   return out;
 }
@@ -141,7 +162,7 @@ export interface McShareRow {
   kind: "single" | "jo" | "order";
   key: string;
   quotationId: string;
-  /** Where paid / remark / the materials override are kept: the JO number, or "order" on a subtotal row. */
+  /** Where paid / remark / overrides are kept: the JO number, or "order" on a subtotal row. */
   entryKey: string;
   company: string;
   orderNo: string;
@@ -151,15 +172,22 @@ export interface McShareRow {
   orderAmount: number;
   /** null on a `jo` row of a several-JO order (the order row carries them). */
   materials: number | null;
-  materialsComputed: number | null;
-  materialsOverride: McShareEntry["materials"] | null;
   labor: number;
   laborUnknown: string[];
   revenue: number | null;
   share: number | null;
+  /** What the app worked out, for the fields an admin has overridden. */
+  computed: Partial<Record<McEditable, number>>;
+  overrides: Partial<Record<McEditable, McOverride>>;
+  /** Which fields an admin may set on this row. */
+  editable: McEditable[];
   /** Counts toward the Total Share once finished. */
   finished: boolean;
+  status: JoMonitorStatus;
   statusLabel: string;
+  statusOverride: McShareEntry["status"] | null;
+  /** The status from the order's workflow (shown beside an override). */
+  statusComputed: JoMonitorStatus;
   paid: McShareEntry["paid"] | null;
   remark: McShareEntry["remark"] | null;
   sortKey: string;
@@ -174,55 +202,73 @@ export interface McOrderInput {
   quoteLines: McQuoteLine[];
   /** The order's MC-department materials, computed. */
   materials: number;
-  jos: { joNumber: string; index: number; jo: MotorControllerJobOrder; details: string; year: number | null; finished: boolean; statusLabel: string }[];
+  jos: { joNumber: string; index: number; jo: MotorControllerJobOrder; details: string; year: number | null; status: JoMonitorStatus }[];
   entries: Record<string, McShareEntry>;
 }
 
-/** The order's MC job orders as sharing rows (see McShareRow). */
+/** The order's MC job orders as sharing rows (see McShareRow); admin overrides applied. */
 export function mcShareRows(o: McOrderInput): McShareRow[] {
   if (!o.jos.length) return [];
   const amounts = joOrderAmounts(o.quoteLines, o.jos.map((j) => j.jo));
   const labors = o.jos.map((j) => joLabor(j.jo));
   const joKeyOf = (j: McOrderInput["jos"][number]) => j.joNumber || `motor${j.index}`;
   const base = { quotationId: o.quotationId, company: o.company, orderNo: o.orderNo, sortKey: o.sortKey };
-  const money = (entryKey: string, orderAmount: number, labor: number) => {
-    const entry = o.entries[entryKey] ?? {};
-    const materialsComputed = round2(o.materials);
-    const materials = entry.materials ? entry.materials.amount : materialsComputed;
-    const revenue = round2(orderAmount - (materials + labor));
-    return { materials, materialsComputed, materialsOverride: entry.materials ?? null, revenue, share: round2(revenue * MC_SHARE_RATE), paid: entry.paid ?? null, remark: entry.remark ?? null };
+  const pick = (entry: McShareEntry, f: McEditable, computed: number, into: Pick<McShareRow, "computed" | "overrides">) => {
+    into.computed[f] = computed;
+    const ov = entry[f];
+    if (!ov) return computed;
+    into.overrides[f] = ov;
+    return ov.amount;
+  };
+  const statusOf = (entry: McShareEntry, computed: JoMonitorStatus) => {
+    const st = entry.status?.value ?? computed;
+    return { status: st, statusLabel: JO_STATUS_LABEL[st], statusOverride: entry.status ?? null, statusComputed: computed, finished: countsAsFinished(st) };
+  };
+  // A row that carries the share: order amount, materials, labor, revenue, share.
+  const shareRow = (entry: McShareEntry, orderAmount0: number, labor0: number) => {
+    const t: Pick<McShareRow, "computed" | "overrides"> = { computed: {}, overrides: {} };
+    const orderAmount = pick(entry, "orderAmount", round2(orderAmount0), t);
+    const materials = pick(entry, "materials", round2(o.materials), t);
+    const labor = pick(entry, "labor", round2(labor0), t);
+    const revenue = pick(entry, "revenue", round2(orderAmount - (materials + labor)), t);
+    return { ...t, orderAmount, materials, labor, revenue, share: round2(revenue * MC_SHARE_RATE), editable: [...MC_EDITABLE], paid: entry.paid ?? null, remark: entry.remark ?? null };
   };
   if (o.jos.length === 1) {
     const j = o.jos[0];
     const entryKey = joKeyOf(j);
+    const entry = o.entries[entryKey] ?? {};
     return [{
       ...base, kind: "single", key: `${o.quotationId}:${entryKey}`, entryKey, joNumber: j.joNumber, details: j.details, year: j.year,
-      orderAmount: amounts[0], labor: labors[0].labor, laborUnknown: labors[0].unknown, finished: j.finished, statusLabel: j.statusLabel,
-      ...money(entryKey, amounts[0], labors[0].labor),
+      laborUnknown: labors[0].unknown, ...statusOf(entry, j.status),
+      ...shareRow(entry, amounts[0], labors[0].labor),
     }];
   }
   // Keep an order's rows together in one year tab: the year of its first job order.
   const years = o.jos.map((j) => j.year).filter((y): y is number => y != null);
   const year = years.length ? Math.min(...years) : null;
+  // The status is the order's (set on the order total row); its job orders show the same.
+  const orderEntry = o.entries.order ?? {};
+  const orderStatus = statusOf(orderEntry, o.jos[0].status);
   const rows: McShareRow[] = o.jos.map((j, i) => {
     const entryKey = joKeyOf(j);
     const entry = o.entries[entryKey] ?? {};
+    const t: Pick<McShareRow, "computed" | "overrides"> = { computed: {}, overrides: {} };
+    const orderAmount = pick(entry, "orderAmount", amounts[i], t);
+    const labor = pick(entry, "labor", labors[i].labor, t);
     return {
       ...base, kind: "jo", key: `${o.quotationId}:${entryKey}`, entryKey, joNumber: j.joNumber, details: j.details, year,
-      orderAmount: amounts[i], materials: null, materialsComputed: null, materialsOverride: null,
-      labor: labors[i].labor, laborUnknown: labors[i].unknown, revenue: null, share: null,
-      finished: j.finished, statusLabel: j.statusLabel, paid: null, remark: entry.remark ?? null,
+      ...t, orderAmount, materials: null, labor, laborUnknown: labors[i].unknown, revenue: null, share: null,
+      editable: ["orderAmount", "labor"], ...orderStatus, statusOverride: null, paid: null, remark: entry.remark ?? null,
     };
   });
-  const orderAmount = round2(amounts.reduce((a, n) => a + n, 0));
-  const labor = round2(labors.reduce((a, l) => a + l.labor, 0));
+  const orderAmount = round2(rows.reduce((a, r) => a + r.orderAmount, 0));
+  const labor = round2(rows.reduce((a, r) => a + r.labor, 0));
   const joNos = o.jos.map((j) => j.joNumber).filter(Boolean);
   rows.push({
     ...base, kind: "order", key: `${o.quotationId}:order`, entryKey: "order",
     joNumber: joNos.length ? `${joNos.length} job orders` : "",
-    details: `Order total — materials for the whole order`, year,
-    orderAmount, labor, laborUnknown: [], finished: o.jos.every((j) => j.finished), statusLabel: o.jos[0].statusLabel,
-    ...money("order", orderAmount, labor),
+    details: `Order total — materials for the whole order`, year, laborUnknown: [], ...orderStatus,
+    ...shareRow(orderEntry, orderAmount, labor),
   });
   return rows;
 }

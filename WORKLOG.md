@@ -1,3 +1,19 @@
+## 2027-01-01 · MC Sharing: admin can edit Order Amount, Materials, Labor, Revenue and Status
+
+The owner: *"add capability for admin role to edit order amount, materials amount, labor, revenue, status and paid
+(put a mark paid)"*. Answers: a typed Revenue wins (the 30% Share follows it); the admin's Status decides whether
+the share counts (Finished or later); Mark paid stays on finished rows only (admin and Payment Approver, as before).
+
+- Each money cell has **edit** (admin only): the typed figure is used, the cell shows "set by … / computed ₱…",
+  and **use computed** puts it back. Revenue is still Order Amount − (Materials + Labor) unless typed.
+- **Status** is a picker for the admin (J.O. Prepared … Delivered, the workflow's marked "(workflow)"); choosing
+  the workflow's status clears the override. Only MC Sharing changes — the order's workflow is untouched.
+- Several-JO orders: each JO row's Order Amount and Labor can be edited (they feed the Order total); Materials,
+  Revenue and Status are set on the Order total row.
+- Excel: a typed Revenue / order-total figure is written as the number, not the formula.
+- Stored with the rest under `mc-share:<quotationId>`; Payment Approver, Accounting and the MC head see the
+  figures but no edit controls.
+
 ## 2027-01-01 · MC Sharing: the share counts once the job order is Finished (not Delivered)
 
 The owner (screenshot of MC Sharing): *"from delivered before MC head can get the 30%, make it once finished MC

@@ -5,6 +5,8 @@ import { getCurrentUser } from "@/lib/auth";
 import { getWorkflowRoles } from "@/lib/workflow-roles";
 import { logActivity } from "@/lib/activity-log";
 import { loadMcEntries, mcSharingAccess, putMcEntries } from "@/lib/mc-sharing-data";
+import { MC_EDITABLE, MC_EDITABLE_LABEL, type McEditable } from "@/lib/mc-sharing";
+import { JO_STATUS_LABEL } from "@/lib/jo-monitoring";
 
 type Result = { ok: true } | { ok: false; error: string };
 
@@ -12,7 +14,7 @@ async function edit(quotationId: string, joKey: string, need: "view" | "pay" | "
   const [user, roles] = await Promise.all([getCurrentUser(), getWorkflowRoles()]);
   const a = mcSharingAccess(user, roles);
   const ok = need === "view" ? a.canView : need === "pay" ? a.canPay : a.canOverride;
-  if (!user || !ok) return { ok: false, error: need === "pay" ? "Only admins and the Payment Approver can mark a share paid." : need === "override" ? "Only an admin can change the materials amount." : "Not allowed." };
+  if (!user || !ok) return { ok: false, error: need === "pay" ? "Only admins and the Payment Approver can mark a share paid." : need === "override" ? "Only an admin can change these figures." : "Not allowed." };
   const id = String(quotationId ?? "");
   const key = String(joKey ?? "").trim().slice(0, 60);
   if (!id || !key) return { ok: false, error: "Missing job order." };
@@ -41,10 +43,20 @@ export async function saveMcRemark(quotationId: string, joKey: string, text: str
   }, t ? `remark: ${t}` : "remark cleared");
 }
 
-/** Admin: set the materials amount by hand (null = back to the computed amount). */
-export async function overrideMcMaterials(quotationId: string, joKey: string, amount: number | null): Promise<Result> {
-  if (amount != null && !(Number.isFinite(amount) && amount >= 0)) return { ok: false, error: "Enter an amount of 0 or more." };
+/** Admin: set Order Amount / Materials / Labor / Revenue by hand (null = back to the computed figure). */
+export async function overrideMcAmount(quotationId: string, joKey: string, field: McEditable, amount: number | null): Promise<Result> {
+  if (!(MC_EDITABLE as readonly string[]).includes(field)) return { ok: false, error: "Unknown column." };
+  if (amount != null && !(Number.isFinite(amount) && (field === "revenue" || amount >= 0))) return { ok: false, error: "Enter an amount of 0 or more." };
+  const label = MC_EDITABLE_LABEL[field];
   return edit(quotationId, joKey, "override", (e, byName) => {
-    e.materials = amount == null ? undefined : { amount: Math.round(amount * 100) / 100, byName, at: new Date().toISOString() };
-  }, amount == null ? "materials back to computed" : `materials set to ${amount}`);
+    e[field] = amount == null ? undefined : { amount: Math.round(amount * 100) / 100, byName, at: new Date().toISOString() };
+  }, amount == null ? `${label} back to computed` : `${label} set to ${amount}`);
+}
+
+/** Admin: set the row's status (null = back to the order's workflow status). Finished or later counts. */
+export async function overrideMcStatus(quotationId: string, joKey: string, status: string | null): Promise<Result> {
+  if (status != null && !Object.prototype.hasOwnProperty.call(JO_STATUS_LABEL, status)) return { ok: false, error: "Unknown status." };
+  return edit(quotationId, joKey, "override", (e, byName) => {
+    e.status = status == null ? undefined : { value: status, byName, at: new Date().toISOString() };
+  }, status == null ? "status back to the workflow's" : `status set to ${JO_STATUS_LABEL[status as keyof typeof JO_STATUS_LABEL]}`);
 }

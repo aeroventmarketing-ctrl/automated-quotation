@@ -10,7 +10,7 @@ import { slimClassificationByOrder, withSlimClassification, CONFIRMED_SALE } fro
 import { formatMotorControllerJoNumber } from "@/lib/motor-controller-job-order";
 import { coercePurchaseOrder, poLinesFromPRItems, poTotals } from "@/lib/purchase-order";
 import { poMemberIds } from "@/lib/purchase-batch";
-import { JO_STATUS_LABEL, joStatus, joYear, motorDetails, orderQcAndDelivery } from "@/lib/jo-monitoring";
+import { joStatus, joYear, motorDetails, orderQcAndDelivery } from "@/lib/jo-monitoring";
 import { MC_SHARE_PREFIX, canPayMcShare, canViewMcSharing, coerceMcShare, mcShareRows, type McShareEntry, type McShareRow } from "@/lib/mc-sharing";
 
 type User = Awaited<ReturnType<typeof getCurrentUser>>;
@@ -149,7 +149,7 @@ export async function loadMcSharing(): Promise<McShareRow[]> {
         entries: entriesBy.get(q.id) ?? {},
         jos: wf.motorJobOrders.map((jo, index) => {
           const joNumber = wf.mcJoBaseNo != null ? formatMotorControllerJoNumber(wf.mcJoBaseNo, wf.mcJoBaseYear ?? thisYear, index, wf.motorJobOrders.length) : "";
-          return { joNumber, index, jo, details: motorDetails(jo), year: joYear(jo.date, joNumber), finished: status === "finished" || status === "qc_passed" || status === "delivered", statusLabel: JO_STATUS_LABEL[status] };
+          return { joNumber, index, jo, details: motorDetails(jo), year: joYear(jo.date, joNumber), status };
         }),
       }),
     );

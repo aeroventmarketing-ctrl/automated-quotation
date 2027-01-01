@@ -20,9 +20,9 @@ describe("mc-sharing", () => {
   });
 
   it("the owner's sheet: ZIEGLER (DOL) and 88 HACHI HACHI (Y/YY)", () => {
-    const a = mcShareRows(order({ quoteLines: [{ starterType: "DOL", hp: "5.5", voltage: "220", qty: 1, unitAmount: 16695.84 }], materials: 5000, jos: [{ joNumber: "MC-JO2600087", index: 0, jo: jo([{ quantity: "1", starterType: "DOL" }]), details: "", year: 2026, finished: true, statusLabel: "Delivered" }] }));
+    const a = mcShareRows(order({ quoteLines: [{ starterType: "DOL", hp: "5.5", voltage: "220", qty: 1, unitAmount: 16695.84 }], materials: 5000, jos: [{ joNumber: "MC-JO2600087", index: 0, jo: jo([{ quantity: "1", starterType: "DOL" }]), details: "", year: 2026, status: "delivered" }] }));
     expect([a[0].labor, a[0].revenue, a[0].share]).toEqual([1500, 10195.84, 3058.75]);
-    const b = mcShareRows(order({ quoteLines: [{ starterType: "Y/YY", hp: "5.5", voltage: "220", qty: 1, unitAmount: 34438.66 }], materials: 6000, jos: [{ joNumber: "MC-JO2600085", index: 0, jo: jo([{ quantity: "1", starterType: "Y/YY" }]), details: "", year: 2026, finished: false, statusLabel: "J.O. Released" }] }));
+    const b = mcShareRows(order({ quoteLines: [{ starterType: "Y/YY", hp: "5.5", voltage: "220", qty: 1, unitAmount: 34438.66 }], materials: 6000, jos: [{ joNumber: "MC-JO2600085", index: 0, jo: jo([{ quantity: "1", starterType: "Y/YY" }]), details: "", year: 2026, status: "released" }] }));
     expect([b[0].labor, b[0].revenue, b[0].share]).toEqual([2500, 25938.66, 7781.6]);
     // Only finished counts toward the Total Share.
     expect(mcTotals([...a, ...b])).toEqual({ total: 3058.75, paid: 0, unpaid: 3058.75, pendingFinish: 7781.6, finished: 1 });
@@ -37,8 +37,8 @@ describe("mc-sharing", () => {
       materials: 12000,
       entries: { order: { materials: { amount: 9000, byName: "A", at: "" }, paid: { byName: "PA", at: "", note: "" } } },
       jos: [
-        { joNumber: "MC-JO2600090a", index: 0, jo: jo([{ quantity: "2", starterType: "DOL", hp: "5" }]), details: "", year: 2026, finished: true, statusLabel: "" },
-        { joNumber: "MC-JO2600090b", index: 1, jo: jo([{ quantity: "1", starterType: "Y/Δ", hp: "20" }]), details: "", year: 2027, finished: true, statusLabel: "" },
+        { joNumber: "MC-JO2600090a", index: 0, jo: jo([{ quantity: "2", starterType: "DOL", hp: "5" }]), details: "", year: 2026, status: "finished" },
+        { joNumber: "MC-JO2600090b", index: 1, jo: jo([{ quantity: "1", starterType: "Y/Δ", hp: "20" }]), details: "", year: 2027, status: "finished" },
       ],
     }));
     expect(rows.map((r) => [r.kind, r.orderAmount, r.materials, r.labor, r.share])).toEqual([
@@ -47,9 +47,27 @@ describe("mc-sharing", () => {
       // 60,000 − (9,000 override + 5,500) = 45,500 → 13,650
       ["order", 60000, 9000, 5500, 13650],
     ]);
-    expect(rows[2].materialsComputed).toBe(12000);
+    expect(rows[2].computed.materials).toBe(12000);
     expect(new Set(rows.map((r) => r.year))).toEqual(new Set([2026])); // kept together in one tab
     expect(mcTotals(rows)).toMatchObject({ total: 13650, paid: 13650, unpaid: 0, finished: 1 });
+  });
+
+  it("admin overrides: order amount, labor, revenue (typed revenue wins) and status (decides counting)", () => {
+    const j = (status: "in_production" | "finished") => [{ joNumber: "MC-JO2600100", index: 0, jo: jo([{ quantity: "1", starterType: "DOL" }]), details: "", year: 2026, status }];
+    const r0 = mcShareRows(order({ quoteLines: [{ starterType: "DOL", hp: "5.5", voltage: "220", qty: 1, unitAmount: 20000 }], materials: 5000, jos: j("in_production"),
+      entries: { "MC-JO2600100": { orderAmount: { amount: 21000, byName: "A", at: "" }, labor: { amount: 1000, byName: "A", at: "" } } } }))[0];
+    expect([r0.orderAmount, r0.labor, r0.revenue, r0.share, r0.finished]).toEqual([21000, 1000, 15000, 4500, false]);
+    expect(r0.computed).toMatchObject({ orderAmount: 20000, labor: 1500, revenue: 15000 });
+    const r1 = mcShareRows(order({ quoteLines: [], materials: 0, jos: j("in_production"),
+      entries: { "MC-JO2600100": { revenue: { amount: 10000, byName: "A", at: "" }, status: { value: "finished", byName: "A", at: "" } } } }))[0];
+    expect([r1.revenue, r1.share, r1.finished, r1.statusLabel, r1.statusComputed]).toEqual([10000, 3000, true, "Finished", "in_production"]);
+    expect(mcTotals([r0, r1]).total).toBe(3000);
+    // A several-JO order: a JO's edited amount flows into the order total; status is set on the total row.
+    const rows = mcShareRows(order({ quoteLines: [], materials: 0, entries: { a: { orderAmount: { amount: 5000, byName: "A", at: "" } }, order: { status: { value: "delivered", byName: "A", at: "" } } },
+      jos: ["a", "b"].map((n, index) => ({ joNumber: n, index, jo: jo([{ quantity: "1", starterType: "DOL" }]), details: "", year: 2026, status: "in_production" as const })) }));
+    expect(rows.map((r) => [r.kind, r.orderAmount, r.finished])).toEqual([["jo", 5000, true], ["jo", 0, true], ["order", 5000, true]]);
+    expect(rows[0].editable).toEqual(["orderAmount", "labor"]);
+    expect(coerceMcShare({ k: { revenue: { amount: -50 }, labor: { amount: -1 }, status: { value: "bogus" } } })).toEqual({ k: { revenue: { amount: -50, byName: "", at: "" } } });
   });
 
   it("order amounts: matched by starter + HP, the rest spread over unmatched pieces, discount already in the unit amount", () => {

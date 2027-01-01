@@ -40,12 +40,13 @@ export async function GET(req: Request) {
     const n = row.number;
     if (isOrder && joRows.length) {
       row.font = { bold: true };
-      row.getCell(5).value = { formula: `SUM(E${joRows[0]}:E${n - 1})`, result: r.orderAmount };
-      row.getCell(7).value = { formula: `SUM(G${joRows[0]}:G${n - 1})`, result: r.labor };
+      // A figure the admin set by hand stays as typed; otherwise the total sums its job orders.
+      if (!r.overrides.orderAmount) row.getCell(5).value = { formula: `SUM(E${joRows[0]}:E${n - 1})`, result: r.orderAmount };
+      if (!r.overrides.labor) row.getCell(7).value = { formula: `SUM(G${joRows[0]}:G${n - 1})`, result: r.labor };
     }
     joRows = [];
     // The sheet's own formulas.
-    row.getCell(8).value = { formula: `SUM(E${n})-(F${n}+G${n})`, result: r.revenue ?? 0 };
+    row.getCell(8).value = r.overrides.revenue ? r.revenue ?? 0 : { formula: `SUM(E${n})-(F${n}+G${n})`, result: r.revenue ?? 0 };
     row.getCell(9).value = { formula: `SUM(H${n})*0.3`, result: r.share ?? 0 };
     if (r.finished) shareCells.push(`I${n}`);
     ws.addRow([]);
