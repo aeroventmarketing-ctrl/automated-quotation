@@ -1,3 +1,27 @@
+## 2027-01-01 · Job Order Monitoring: arrange by JO number, ascending / descending, saved per user
+
+The owner: *"1. default arrangement should be by Fans and Blowers JO number 2. Add an option to arrange by Order
+Number, Fans and Blowers JO, Motor Controller JO, Duct JO, Accessories JO 3. If the order has Fans and Blower JO
+and Motor Controller JO, once arranged by Fans and Blowers JO Motor Controller JO must come with Fans and Blowers
+JO 4. … ascending and descending 5. Chosen arrangement, sorting and grouping must be saved depending on the
+user"*. Answers: the whole order follows; orders without that JO at the end; grouping = group by order on/off;
+saved to the account, filters included.
+
+- **Arrange by**: Fans & Blowers JO (default), Order Number, Motor Controller JO, Duct JO, Accessories JO; an
+  **Ascending / Descending** button.
+- An order's JOs stay together: arranged by a department's JO, the order takes its place by that department's
+  first JO number and brings the rest — that department first, then Fans & Blower, Motor Controller, Duct,
+  Accessories (so by Fans & Blowers JO: AFBM-JO…125a, 125b, MC-JO…94, ACCE-JO…119, then AFBM-JO…126, DUCT-JO…92).
+  Orders without that department's JO come after, by order number, in either direction.
+- **Group by order** (on by default): each order a block — a gap above it, Company and Order Number once, dashed
+  lines inside. Off: plain rows, Company and Order Number on each.
+- Saved to each user's account on every change (`jo-monitor-view:<userId>` AppSetting): arrangement, direction,
+  grouping, department and status filters. The Excel download follows what is on screen.
+
+Verified on the role harness: default by Fans & Blowers JO with the MC JO under its fans; switched to Duct JO,
+descending, ungrouped → kept after a reload, and the Excel came out in that order; the Plant Manager kept their
+own default. Tests: `jo-monitoring.test.ts` (arrangement).
+
 ## 2027-01-01 · Job Order Monitoring tile and list (Production Dashboard)
 
 The owner uploaded *Job Order Monitoring.xlsx*: *"Make a tile with title Job Order Monitoring in Production

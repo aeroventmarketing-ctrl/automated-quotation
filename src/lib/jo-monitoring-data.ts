@@ -8,7 +8,7 @@ import { saleFromClassification, isSaleConfirmed } from "@/lib/sale";
 import { saleRecognitionDate } from "@/lib/department-pnl";
 import { slimClassificationByOrder, withSlimClassification, CONFIRMED_SALE } from "@/lib/slim-classification";
 import { isClientRestricted, CLIENT_HIDDEN } from "@/lib/client-visibility";
-import { JO_MONITOR_PREFIX, canViewJoMonitoring, coerceJoRemarks, jobOrderRows, sortJoRows, type JoMonitorRow, type JoRemark } from "@/lib/jo-monitoring";
+import { JO_MONITOR_PREFIX, JO_VIEW_PREFIX, coerceJoView, type JoView, canViewJoMonitoring, coerceJoRemarks, jobOrderRows, sortJoRows, type JoMonitorRow, type JoRemark } from "@/lib/jo-monitoring";
 
 type User = Awaited<ReturnType<typeof getCurrentUser>>;
 type Roles = Awaited<ReturnType<typeof getWorkflowRoles>>;
@@ -70,4 +70,16 @@ export async function loadJoMonitoring(viewer: User, roles: Roles): Promise<JoMo
     );
   }
   return sortJoRows(rows);
+}
+
+/** The viewer's saved arrangement, grouping and filters (default: by Fans & Blowers JO, ascending, grouped). */
+export async function loadJoView(userId: string): Promise<JoView> {
+  const row = await prisma.appSetting.findUnique({ where: { key: JO_VIEW_PREFIX + userId } }).catch(() => null);
+  return coerceJoView(row?.value);
+}
+
+export async function putJoView(userId: string, view: JoView): Promise<void> {
+  const key = JO_VIEW_PREFIX + userId;
+  const value = view as unknown as Prisma.InputJsonValue;
+  await prisma.appSetting.upsert({ where: { key }, create: { key, value }, update: { value } });
 }

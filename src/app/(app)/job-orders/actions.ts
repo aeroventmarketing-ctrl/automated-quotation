@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { getCurrentUser } from "@/lib/auth";
 import { getWorkflowRoles } from "@/lib/workflow-roles";
 import { logActivity } from "@/lib/activity-log";
-import { joMonitoringAccess, loadJoRemarks, putJoRemarks } from "@/lib/jo-monitoring-data";
+import { joMonitoringAccess, loadJoRemarks, putJoRemarks, putJoView } from "@/lib/jo-monitoring-data";
+import { coerceJoView, type JoView } from "@/lib/jo-monitoring";
 
 /** Set (or clear, with empty text) the Remarks of one job order on the monitoring list. */
 export async function saveJoRemark(quotationId: string, joKey: string, text: string): Promise<{ ok: true } | { ok: false; error: string }> {
@@ -27,5 +28,13 @@ export async function saveJoRemark(quotationId: string, joKey: string, text: str
     href: "/job-orders",
   }).catch(() => {});
   revalidatePath("/job-orders");
+  return { ok: true };
+}
+
+/** Remember this user's arrangement, order / direction, grouping and filters. */
+export async function saveJoView(view: JoView): Promise<{ ok: true } | { ok: false; error: string }> {
+  const [user, roles] = await Promise.all([getCurrentUser(), getWorkflowRoles()]);
+  if (!user || !joMonitoringAccess(user, roles)) return { ok: false, error: "Not allowed." };
+  await putJoView(user.id, coerceJoView(view));
   return { ok: true };
 }

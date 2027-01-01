@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readOrderWorkflow } from "./order-workflow";
 import { EMPTY_FANS_JO } from "./job-order";
-import { fanDetails, isJoOverdue, jobOrderRows, orderQcAndDelivery, coerceJoRemarks } from "./jo-monitoring";
+import { fanDetails, isJoOverdue, jobOrderRows, orderQcAndDelivery, coerceJoRemarks, arrangeJoRows, coerceJoView, DEFAULT_JO_VIEW, type JoMonitorRow } from "./jo-monitoring";
 
 const fan = { ...EMPTY_FANS_JO, quantity: "1", uom: "pc.", bladeDiameter: "27", project: "CEB", motorHp: "7.5 HP, 3PH, TECO", voltage: "400", motorBrand: "TECO", enclosure: "TEFC", targetDate: "2026-02-12" };
 
@@ -52,5 +52,47 @@ describe("jo-monitoring", () => {
 
   it("coerces stored remarks", () => {
     expect(coerceJoRemarks({ a: { text: " x ", byName: "B", at: "t" }, b: { text: "" }, c: 3 })).toEqual({ a: { text: "x", byName: "B", at: "t" } });
+  });
+
+  describe("arrangement", () => {
+    const row = (quotationId: string, orderNo: string, dept: JoMonitorRow["dept"], joNumber: string) =>
+      ({ key: quotationId + joNumber, quotationId, orderNo, dept, joNumber } as JoMonitorRow);
+    const rows = [
+      row("A", "2026 - AFBM00004546M", "duct", "DUCT-JO2600092"),
+      row("A", "2026 - AFBM00004546M", "fans", "AFBM-JO2600126"),
+      row("B", "2026 - AFBM00004647J", "motor", "MC-JO2600094"),
+      row("B", "2026 - AFBM00004647J", "fans", "AFBM-JO2600125b"),
+      row("B", "2026 - AFBM00004647J", "fans", "AFBM-JO2600125a"),
+      row("C", "2026 - AFBM00004566C", "duct", "DUCT-JO2600091"),
+      row("D", "2026 - AFBM00004663C", "accessories", "ACCE-JO2600119"),
+    ];
+    const nums = (v: Parameters<typeof arrangeJoRows>[1]) => arrangeJoRows(rows, v).map((r) => r.joNumber);
+
+    it("by Fans & Blowers JO: the whole order follows its fan JO (MC right after); no fan JO at the end", () => {
+      expect(nums({ sortBy: "fans", dir: "asc" })).toEqual([
+        "AFBM-JO2600125a", "AFBM-JO2600125b", "MC-JO2600094",
+        "AFBM-JO2600126", "DUCT-JO2600092",
+        "DUCT-JO2600091", "ACCE-JO2600119",
+      ]);
+      // Descending flips the orders that have one; the rest stay at the end.
+      expect(nums({ sortBy: "fans", dir: "desc" }).slice(0, 5)).toEqual(["AFBM-JO2600126", "DUCT-JO2600092", "AFBM-JO2600125a", "AFBM-JO2600125b", "MC-JO2600094"]);
+      expect(nums({ sortBy: "fans", dir: "desc" }).slice(5)).toEqual(["ACCE-JO2600119", "DUCT-JO2600091"]);
+    });
+
+    it("by Duct JO: that department leads its order", () => {
+      expect(nums({ sortBy: "duct", dir: "asc" }).slice(0, 3)).toEqual(["DUCT-JO2600091", "DUCT-JO2600092", "AFBM-JO2600126"]);
+    });
+
+    it("by Order Number, and the first row of each order is marked", () => {
+      const a = arrangeJoRows(rows, { sortBy: "order", dir: "asc" });
+      expect([...new Set(a.map((r) => r.quotationId))]).toEqual(["A", "C", "B", "D"]);
+      expect(a.filter((r) => r.blockStart).length).toBe(4);
+    });
+
+    it("a saved view is cleaned up; the default is by Fans & Blowers JO, ascending, grouped", () => {
+      expect(coerceJoView(null)).toEqual(DEFAULT_JO_VIEW);
+      expect(DEFAULT_JO_VIEW).toMatchObject({ sortBy: "fans", dir: "asc", group: true });
+      expect(coerceJoView({ sortBy: "motor", dir: "desc", group: false, dept: "x", status: "overdue" })).toEqual({ sortBy: "motor", dir: "desc", group: false, dept: "", status: "overdue" });
+    });
   });
 });
