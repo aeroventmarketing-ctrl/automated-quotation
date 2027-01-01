@@ -15,7 +15,7 @@ type Roles = Awaited<ReturnType<typeof getWorkflowRoles>>;
 
 export function joMonitoringAccess(user: User, roles: Roles): boolean {
   if (!user) return false;
-  return canViewJoMonitoring({ admin: isAdmin(user), plantManager: userHasWorkflowRole(roles, user.id, "plant_manager") });
+  return canViewJoMonitoring({ admin: isAdmin(user), plantManager: userHasWorkflowRole(roles, user.id, "plant_manager"), engineer: user.role === "ENGINEER" });
 }
 
 export async function loadJoRemarks(quotationId: string): Promise<Record<string, JoRemark>> {
